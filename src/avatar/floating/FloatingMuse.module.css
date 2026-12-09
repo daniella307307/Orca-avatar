@@ -1,0 +1,74 @@
+.dock {
+  position: fixed;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + var(--bottom-nav-h, 0px));
+  z-index: var(--z-muse-floating);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  pointer-events: none;
+  transition: opacity 0.25s var(--ease), transform 0.35s var(--ease);
+}
+.right { right: max(16px, env(safe-area-inset-right)); }
+.left { left: max(16px, env(safe-area-inset-left)); align-items: flex-start; }
+.away { opacity: 0; transform: translateY(16px) scale(0.96); }
+.away * { pointer-events: none !important; }
+
+.bubble {
+  pointer-events: auto; max-width: 220px; padding: 10px 14px; border-radius: 16px 16px 4px 16px;
+  background: var(--muse-glass); color: var(--muse-text); border: 1px solid var(--muse-line);
+  backdrop-filter: blur(12px); box-shadow: var(--shadow-lg); font-size: 14px;
+  animation: pop 0.3s var(--ease);
+}
+.left .bubble { border-radius: 16px 16px 16px 4px; }
+
+.compact {
+  pointer-events: auto; position: relative; width: 76px; height: 76px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 2px solid var(--muse-line);
+  background: radial-gradient(circle at 50% 30%, var(--muse-plum), var(--muse-ink) 75%);
+  box-shadow: 0 10px 30px rgba(91, 33, 82, 0.45), 0 0 0 4px rgba(217, 167, 255, 0.08);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+.compact:hover { transform: translateY(-2px) scale(1.04); box-shadow: 0 14px 36px rgba(138, 75, 208, 0.5), 0 0 0 4px rgba(217, 167, 255, 0.16); }
+
+.card {
+  pointer-events: auto; width: min(260px, calc(100vw - 32px)); height: min(400px, 60dvh);
+  display: grid; grid-template-rows: auto 1fr auto; border-radius: var(--radius-lg); overflow: hidden;
+  color: var(--muse-text); border: 1px solid var(--muse-line); box-shadow: var(--shadow-lg);
+  background:
+    radial-gradient(90% 60% at 50% 30%, rgba(138, 75, 208, 0.45), transparent 70%),
+    linear-gradient(180deg, var(--muse-ink), var(--muse-night));
+  animation: pop 0.3s var(--ease);
+}
+.cardHead, .cardFoot { display: flex; align-items: center; gap: 6px; padding: 10px 12px; position: relative; z-index: var(--z-muse-chrome); }
+.cardHead { justify-content: space-between; }
+.name { font-family: var(--font-display); font-size: 17px; }
+.stage { position: relative; min-height: 0; }
+.iconBtn {
+  pointer-events: auto; border: 0; background: rgba(255, 255, 255, 0.06); color: var(--muse-text);
+  width: 30px; height: 30px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; font-size: 14px;
+}
+.iconBtn:hover { background: rgba(255, 255, 255, 0.14); }
+.worldLink {
+  flex: 1; text-align: center; padding: 8px 12px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 14px;
+  color: var(--muse-night); background: linear-gradient(90deg, var(--muse-glow), var(--muse-gold));
+}
+
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muse-muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muse-glow); box-shadow: 0 0 8px var(--muse-glow); flex: none; }
+/* Sits on the rim, outside the circle the canvas draws into, so the avatar never covers it. */
+.compact .dot { position: absolute; right: -1px; bottom: -1px; width: 14px; height: 14px; border: 2px solid var(--muse-ink); }
+.dot[data-state='working'], .dot[data-state='reading'] { background: #7fd1ff; box-shadow: 0 0 8px #7fd1ff; }
+.dot[data-state='thinking'] { background: #ffd27f; box-shadow: 0 0 8px #ffd27f; animation: pulse 1.2s infinite; }
+.dot[data-state='notification'] { background: #ff7fa8; box-shadow: 0 0 10px #ff7fa8; animation: pulse 0.8s infinite; }
+.dot[data-state='celebrating'] { background: var(--muse-gold); box-shadow: 0 0 10px var(--muse-gold); }
+.dot[data-state='idle'] { background: #9c86a6; box-shadow: none; }
+
+.restore {
+  pointer-events: auto; border: 1px solid var(--muse-line); background: var(--muse-glass); color: var(--muse-text);
+  padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 13px; backdrop-filter: blur(8px);
+}
+
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@keyframes pulse { 50% { opacity: 0.4; } }
+
+@media (max-width: 640px) {
+  .compact { width: 60px; height: 60px; }
+}
