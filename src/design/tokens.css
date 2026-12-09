@@ -1,0 +1,116 @@
+/* ORCA design tokens. Override these to re-skin the whole app. */
+:root {
+  color-scheme: light;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+
+  --bg: #f7f4f8;
+  --surface: #ffffff;
+  --surface-2: #f1ebf3;
+  --border: #e3d9e6;
+  --text: #22152a;
+  --text-muted: #6d5d74;
+  --accent: #6b2a7a;
+  --accent-strong: #4f1a5c;
+  --accent-soft: #efe2f3;
+  --on-accent: #ffffff;
+  --danger: #a3213f;
+  --success: #2f7d5b;
+  --focus: #9b4dca;
+
+  /* Muse identity: black, burgundy, plum, purple. */
+  --muse-night: #120914;
+  --muse-ink: #1d0f20;
+  --muse-burgundy: #6d1a30;
+  --muse-plum: #5b2152;
+  --muse-purple: #8a4bd0;
+  --muse-gold: #e7bd68;
+  --muse-glow: #d9a7ff;
+  --muse-text: #f6ecf8;
+  --muse-muted: #bda6c6;
+  --muse-glass: rgba(37, 16, 42, 0.72);
+  --muse-line: rgba(217, 167, 255, 0.18);
+
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --shadow: 0 1px 2px rgba(34, 21, 42, 0.06), 0 8px 24px rgba(34, 21, 42, 0.08);
+  --shadow-lg: 0 18px 50px rgba(18, 9, 20, 0.35);
+  --sidebar-w: 232px;
+  --gutter: clamp(16px, 3vw, 32px);
+
+  /*
+   * Layering contract. The shared avatar canvas draws wherever a Muse view is,
+   * so anything fixed or sticky that may overlap a view (nav bars, headers,
+   * drawers, modals) must sit above --z-muse-canvas.
+   */
+  --z-muse-floating: 40;
+  --z-muse-canvas: 45;
+  --z-muse-chrome: 46;
+  --z-sticky: 50;
+  --z-drawer: 100;
+  --z-modal: 110;
+  --z-toast: 120;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 768px) {
+  /* The shell moves navigation to a bottom bar; floating chrome sits above it. */
+  :root { --bottom-nav-h: 64px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #141016;
+    --surface: #1d1720;
+    --surface-2: #261e2a;
+    --border: #35293a;
+    --text: #f3ecf5;
+    --text-muted: #ad9db4;
+    --accent: #c08ad6;
+    --accent-strong: #d9a7ff;
+    --accent-soft: #2f2036;
+    --on-accent: #1a0d1d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #141016;
+  --surface: #1d1720;
+  --surface-2: #261e2a;
+  --border: #35293a;
+  --text: #f3ecf5;
+  --text-muted: #ad9db4;
+  --accent: #c08ad6;
+  --accent-strong: #d9a7ff;
+  --accent-soft: #2f2036;
+  --on-accent: #1a0d1d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { line-height: 1.2; margin: 0; }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}

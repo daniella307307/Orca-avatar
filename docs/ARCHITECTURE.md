@@ -1,0 +1,54 @@
+# Architecture
+
+## Data flow
+
+1. **Emit.** Modules and DOM emitters publish `ActivityEvent`s on an `ActivityBus` (`src/activity`). An event is a small tagged union. The type has no field that could hold user content.
+2. **Decide.** `connectAvatarEngine(bus)` feeds each event into `step(machine, input)` (`src/avatar/engine/machine.ts`). `step` is pure, and returns the same object when nothing changes, so subscribers aren't woken needlessly.
+3. **Render.** `useAvatarEngine` is a Zustand store holding `{ state, token, since }`. The 3D figure reads it inside `useFrame`, so animation never re-renders React. DOM chrome (status dot, speech bubble) subscribes with narrow selectors.
+4. **Remember.** `connectHistory(bus)` folds the same events into a local timeline, the set of visited modules, interactions and active time per module.
+
+## State machine
+
+```
+            ┌──────── performing (one-shot) ────────┐
+ event ───▶ │ greeting · exploring · interacting ·  │──finished/timeout──▶ queued? ──▶ play it
+            │ notification · celebrating            │                        │
+            └────────────────────────────────────────┘                        ▼
+                         ▲ higher priority interrupts              sustained fallback:
+                         │ lower/equal → queue (keep best)         thinking > working = reading > idle
+```
+
+- **Priorities** live in `states.ts`. A one-shot interrupts only a strictly lower one-shot.
+- **Queue** holds one slot. It keeps the more important waiting performance, and the newer one on ties.
+- **Dedupe:** an event with the same key inside 1.2 s is ignored. Keys include the module, target or category.
+- **Lifecycle:** sustained states (`working`, `reading`, `thinking`) end on their matching `*.ended` or `request.settled` event, and expire after 15 min, 15 min or 60 s as a safety net.
+- **Completion callbacks:** `onPerformanceEnd(cb)` receives `{ state, token, reason: 'finished' | 'interrupted' }`. Renderers with authored clips can end a performance early with `reportClipFinished(token)`.
+- **Idle:** `user.idle` clears sustained activity and the queue.
+
+## Rendering
+
+- `MuseCanvasHost` mounts one `<Canvas>`, fixed to the viewport, with `pointer-events: none` and `z-index: 45` (`--z-muse-canvas`). That places it above floating chrome and below drawers (100) and modals (110).
+- `MuseView` is a DOM box that drei's `<View>` scissors into the shared canvas. Each view has its own camera, lights and scene, plus a `MuseFigure` that reads the shared engine.
+- Views register as `hero` (the world) or `mini` (companion, mirror). Hero views get the full frame rate. Mini-only pages render on demand at `idleFps`.
+- Round views use `CircleMask`, a camera-facing ring that writes transparent pixels, because WebGL ignores CSS `border-radius`.
+- `FloatingMuse` unmounts its view while any overlay is open (`useOverlayLayer`), so the canvas can never draw over a dialog.
+
+## The figure
+
+`MuseFigure` builds Muse from lathe-turned body segments on a 17-joint hierarchy (`proportions.ts` is the single source of truth for her body plan):
+
+- Outfits declare which segments they cover (`COVERAGE` in `Wardrobe.tsx`) and add garment meshes in named slots: hips, chest, knee and ankle.
+- Poses (`poses.ts`) are pure functions from `(state, stance, time)` to joint rotations, an expression, a prop and a sparkle flag. The figure eases toward each target frame, which crossfades every transition.
+- Materials are rebuilt only when a colour changes, and disposed afterwards.
+
+To ship an authored character, replace `MuseFigure` with a component that loads a GLB or VRM, maps the same 17 joints (or plays clips named after the nine states), and reads `useAvatarEngine.getState()` in `useFrame`. Nothing else changes.
+
+## Persistence
+
+All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks pass through `parseLook`, so tampered or outdated data degrades to defaults.
+
+## Known limits
+
+- No backend. History, tasks and preferences are per device.
+- No authentication. `AppShell` is the place to add an auth boundary.
+- Time per module is measured on this device only, and only while a module is visible and you're active.

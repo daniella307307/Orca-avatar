@@ -1,0 +1,239 @@
+import type { PoseId } from '../customization/catalog';
+import type { AvatarState } from '../engine/states';
+
+export const JOINTS = [
+  'hips', 'spine', 'chest', 'neck', 'head',
+  'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'wristL', 'wristR',
+  'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR',
+] as const;
+
+export type Joint = (typeof JOINTS)[number];
+export type Rotation = readonly [x: number, y: number, z: number];
+export type JointPose = Partial<Record<Joint, Rotation>>;
+
+export interface Expression {
+  readonly smile: number;
+  readonly browUp: number;
+  readonly mouthOpen: number;
+  readonly gazeX: number;
+  readonly gazeY: number;
+}
+
+export interface PoseFrame {
+  readonly joints: JointPose;
+  readonly lift: number;
+  readonly turn: number;
+  readonly expression: Expression;
+  readonly prop: 'none' | 'book' | 'tablet';
+  readonly sparkle: boolean;
+}
+
+/*
+ * Conventions: the figure faces +Z with Y up. Left limbs sit on +X.
+ * shoulder z+ raises the left arm sideways, x- swings an arm forward.
+ * knee x+ bends the shin back, hip x- lifts the thigh forward.
+ * head x+ nods down, y+ turns to her left.
+ */
+
+const mirror = ([x, y, z]: Rotation): Rotation => [x, -y, -z];
+const both = (side: 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle', left: Rotation): JointPose => ({
+  [`${side}L`]: left,
+  [`${side}R`]: mirror(left),
+});
+
+const REST: JointPose = { ...both('shoulder', [0.05, 0, 0.12]), ...both('elbow', [-0.12, 0, 0]) };
+
+const STANCES: Record<PoseId, JointPose> = {
+  confident: {
+    ...REST,
+    hips: [0, 0, 0.06],
+    chest: [0, 0, -0.05],
+    head: [0, 0.1, -0.07],
+    shoulderL: [0.1, 0, 0.55],
+    elbowL: [-0.35, 0, -1.55],
+    wristL: [0, 0, 0.3],
+    hipL: [0.04, 0, -0.08],
+    hipR: [-0.05, 0, 0.1],
+    kneeR: [0.28, 0, 0],
+    ankleR: [-0.2, 0, 0],
+  },
+  cute: {
+    ...both('shoulder', [-0.25, 0, 0.1]),
+    ...both('elbow', [-0.75, 0, -0.55]),
+    head: [0.05, 0, 0.16],
+    neck: [0, 0, 0.05],
+    hipL: [-0.04, 0, -0.02],
+    hipR: [0.02, 0, 0.05],
+    kneeL: [0.32, 0, 0],
+    ankleL: [-0.1, 0, 0],
+  },
+  power: {
+    ...both('shoulder', [0.12, 0, 0.6]),
+    ...both('elbow', [-0.3, 0, -1.6]),
+    ...both('hip', [0, 0, 0.09]),
+    ...both('ankle', [0, 0, -0.09]),
+    head: [-0.08, 0, 0],
+    chest: [-0.05, 0, 0],
+  },
+  playful: {
+    ...REST,
+    shoulderL: [0.1, 0, 0.55],
+    elbowL: [-0.35, 0, -1.55],
+    shoulderR: [-0.35, 0, -2.5],
+    elbowR: [-0.2, 0, -1.7],
+    head: [0, -0.15, 0.12],
+    hips: [0, 0, -0.05],
+    hipR: [-0.25, 0, -0.05],
+    kneeR: [0.55, 0, 0],
+    ankleR: [-0.3, 0, 0],
+  },
+};
+
+const NEUTRAL: Expression = { smile: 0.55, browUp: 0, mouthOpen: 0, gazeX: 0, gazeY: 0 };
+
+const easeInOut = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+interface PoseInput {
+  readonly state: AvatarState;
+  readonly style: PoseId;
+  /** Seconds since this state began. */
+  readonly t: number;
+  /** Free-running seconds, for breathing and idle drift. */
+  readonly clock: number;
+  readonly reducedMotion: boolean;
+}
+
+/** Pure: same input, same frame. Easy to test and to replace with authored clips. */
+export function computePose({ state, style, t, clock, reducedMotion }: PoseInput): PoseFrame {
+  const motion = (v: number) => (reducedMotion ? 0 : v);
+  const wave = (speed: number, phase = 0) => motion(Math.sin(clock * speed + phase));
+  const stance = STANCES[style];
+  const breathing: JointPose = {
+    chest: [(stance.chest?.[0] ?? 0) + 0.02 * wave(1.6), 0, (stance.chest?.[2] ?? 0) + 0.015 * wave(0.7)],
+    hips: [0, 0.03 * wave(0.45), (stance.hips?.[2] ?? 0) + 0.02 * wave(0.6)],
+    head: [(stance.head?.[0] ?? 0) + 0.02 * wave(0.9), (stance.head?.[1] ?? 0) + 0.12 * wave(0.3), stance.head?.[2] ?? 0],
+  };
+  const base = { joints: { ...stance, ...breathing }, lift: 0, turn: 0, expression: NEUTRAL, prop: 'none', sparkle: false } as const;
+
+  switch (state) {
+    case 'idle':
+      return { ...base, expression: { ...NEUTRAL, gazeX: 0.3 * wave(0.25) } };
+
+    case 'greeting':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          shoulderR: [-0.2, 0, -1.25],
+          elbowR: [0, 0, -1.9 + 0.35 * wave(9)],
+          wristR: [0, 0, 0.2 * wave(9, 1)],
+          head: [0, -0.15, 0.14],
+        },
+        lift: 0.012 * Math.abs(wave(4)),
+        expression: { ...NEUTRAL, smile: 1, browUp: 0.4, mouthOpen: 0.25 },
+      };
+
+    case 'exploring': {
+      const s = 7;
+      return {
+        ...base,
+        joints: {
+          ...REST,
+          hipL: [-0.32 * wave(s), 0, -0.02],
+          hipR: [0.32 * wave(s), 0, 0.02],
+          kneeL: [0.05 + 0.45 * Math.max(0, wave(s, -1)), 0, 0],
+          kneeR: [0.05 + 0.45 * Math.max(0, -wave(s, -1)), 0, 0],
+          shoulderL: [0.3 * wave(s), 0, 0.14],
+          shoulderR: [-0.3 * wave(s), 0, -0.14],
+          hips: [0, 0.08 * wave(s), 0.04 * wave(s)],
+          head: [0, motion(0.45 * Math.sin(t * 1.8)), 0],
+        },
+        lift: 0.02 * Math.abs(wave(s)),
+        expression: { ...NEUTRAL, smile: 0.7, browUp: 0.25, gazeX: motion(0.5 * Math.sin(t * 1.8)) },
+      };
+    }
+
+    case 'working':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          ...both('shoulder', [-0.6, 0, 0.18]),
+          elbowL: [-1.05 + 0.06 * wave(14), 0, -0.25],
+          elbowR: [-1.05 + 0.06 * wave(14, 1.7), 0, 0.25],
+          ...both('wrist', [0.25, 0, 0]),
+          head: [0.22, 0, 0.02],
+        },
+        expression: { ...NEUTRAL, smile: 0.3, browUp: -0.35, gazeY: -0.5 },
+        prop: 'tablet',
+      };
+
+    case 'reading':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          ...both('shoulder', [-0.45, 0, 0.05]),
+          elbowL: [-1.3, 0, -0.45],
+          elbowR: [-1.3, 0, 0.45 + motion(clock % 5 < 0.6 ? 0.4 : 0)],
+          head: [0.3, 0, 0.05],
+        },
+        expression: { ...NEUTRAL, smile: 0.45, gazeY: -0.7 },
+        prop: 'book',
+      };
+
+    case 'interacting': {
+      const p = easeInOut(t / 1.6);
+      return {
+        ...base,
+        joints: { ...base.joints, ...both('shoulder', [0, 0, 1.15]), ...both('elbow', [0, 0, 0.25]), head: [-0.1, 0, 0] },
+        lift: motion(0.03 * Math.sin(p * Math.PI)),
+        turn: motion(p * Math.PI * 2),
+        expression: { ...NEUTRAL, smile: 1, mouthOpen: 0.3, browUp: 0.3 },
+      };
+    }
+
+    case 'celebrating': {
+      const hop = Math.max(0, Math.sin(t * Math.PI * 1.8));
+      return {
+        ...base,
+        joints: {
+          ...both('shoulder', [0, 0, 2.6]),
+          ...both('elbow', [0, 0, -0.35 + 0.2 * wave(8)]),
+          ...both('knee', [motion(0.4 * (1 - hop)), 0, 0]),
+          ...both('hip', [motion(-0.2 * (1 - hop)), 0, 0.04]),
+          head: [-0.15, 0, 0.1 * wave(5)],
+        },
+        lift: motion(0.12 * hop),
+        expression: { ...NEUTRAL, smile: 1, mouthOpen: 0.55, browUp: 0.6 },
+        sparkle: true,
+      };
+    }
+
+    case 'notification':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          shoulderR: [-0.3, 0, -2.25 + 0.06 * wave(6)],
+          elbowR: [-0.1, 0, -0.35],
+          head: [-0.05, -0.32, -0.06],
+        },
+        expression: { ...NEUTRAL, smile: 0.8, browUp: 0.8, mouthOpen: 0.35, gazeX: -0.6, gazeY: 0.3 },
+      };
+
+    case 'thinking':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          shoulderR: [-0.85, 0, -0.2],
+          elbowR: [-2.15, 0, 0.55],
+          shoulderL: [-0.45, 0, 0.05],
+          elbowL: [-1.45, 0, -0.85],
+          head: [-0.06, 0.12, 0.16 + 0.04 * wave(1.2)],
+        },
+        expression: { ...NEUTRAL, smile: 0.35, browUp: 0.45, gazeX: 0.5, gazeY: 0.6 },
+      };
+  }
+}
