@@ -2,7 +2,7 @@
   "name": "orca",
   "private": true,
   "version": "0.1.0",
-  "description": "ORCA app shell with Scorpio Muse, a reusable activity-driven 3D digital twin.",
+  "description": "ORCA app shell about you, with a reusable activity-driven 3D digital twin.",
   "license": "MIT",
   "type": "module",
   "scripts": {

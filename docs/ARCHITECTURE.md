@@ -46,10 +46,10 @@
 
 ## Persistence
 
-All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks pass through `parseLook`, so tampered or outdated data degrades to defaults.
+All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
 
 ## Known limits
 
-- No backend. History, tasks and preferences are per device.
+- No backend. History, your profile, diary, dreams and preferences are per device.
 - No authentication. `AppShell` is the place to add an auth boundary.
 - Time per module is measured on this device only, and only while a module is visible and you're active.

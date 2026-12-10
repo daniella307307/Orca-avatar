@@ -1,5 +1,5 @@
 /**
- * Scorpio Muse public API. Everything a host app needs; internals stay private.
+ * Digital twin public API. Everything a host app needs; internals stay private.
  *
  *   connectMuse(bus, moduleNames)     once at startup
  *   <MuseCanvasHost />                once near the root (the single WebGL context)

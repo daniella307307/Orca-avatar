@@ -3,11 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 const dock = (page: Page) => page.getByLabel('Muse, your digital twin');
 
 test('the companion follows you, steps aside for dialogs and opens her world', async ({ page }) => {
-  await page.goto('/tasks');
+  await page.goto('/dreams');
   await expect(dock(page)).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'New task' }).click();
+  await page.getByRole('button', { name: 'Make a wish' }).click();
   await expect(dock(page)).toHaveAttribute('inert', '');
   await page.keyboard.press('Escape');
   await expect(dock(page)).not.toHaveAttribute('inert', '');
@@ -20,18 +20,49 @@ test('the companion follows you, steps aside for dialogs and opens her world', a
 });
 
 test('real activity drives her state', async ({ page }) => {
-  await page.goto('/tasks');
-  await page.getByRole('button', { name: 'New task' }).click();
-  await page.getByLabel('Title').fill('Water the plants');
-  await page.getByRole('button', { name: 'Add task' }).click();
+  await page.goto('/dreams');
+  await page.getByRole('button', { name: 'Make a wish' }).click();
+  await page.getByLabel('What do you dream of?').fill('Water the plants');
+  await page.getByRole('button', { name: 'Add dream' }).click();
   await page.getByRole('checkbox').check();
 
-  await page.getByRole('link', { name: /muse/i }).last().click();
+  await page.getByRole('link', { name: /muse’s world/i }).click();
   await page.getByRole('tab', { name: 'Activity' }).click();
   const timeline = page.getByRole('tabpanel');
-  await expect(timeline).toContainText('Completed a task');
-  await expect(timeline).toContainText('Visited Tasks');
+  await expect(timeline).toContainText('Made a dream come true');
+  await expect(timeline).toContainText('Visited Dreams');
   await expect(timeline).not.toContainText('Water the plants');
+});
+
+test('your name is remembered and greets you', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('What should I call you?').fill('Ada');
+  await page.getByRole('button', { name: 'Say hi' }).click();
+  await expect(page.getByRole('heading', { name: /Hi, Ada/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /Hi, Ada/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Ada’s ORCA');
+});
+
+test('naming your twin renames her everywhere', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Your twin’s name').fill('Luna');
+  await expect(page.getByLabel('Luna, your digital twin')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Luna’s world/ })).toBeVisible();
+});
+
+test('diary words never reach the activity timeline', async ({ page }) => {
+  await page.goto('/diary');
+  await page.getByLabel('Dear diary…').fill('Top secret crush on the barista');
+  await page.getByRole('button', { name: 'Save entry' }).click();
+  await expect(page.getByText('Top secret crush on the barista')).toBeVisible();
+  await page.getByRole('button', { name: 'Read' }).click();
+  await page.goto('/muse');
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  const timeline = page.getByRole('tabpanel');
+  await expect(timeline).toContainText('Wrote something');
+  await expect(timeline).not.toContainText('secret');
+  await expect(timeline).not.toContainText('barista');
 });
 
 test('wardrobe choices persist across reloads', async ({ page }) => {
@@ -67,7 +98,7 @@ test('the world still works without WebGL', async ({ browser }) => {
 
 test('layout fits small screens without horizontal scroll', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const path of ['/', '/tasks', '/muse']) {
+  for (const path of ['/', '/diary', '/dreams', '/inbox', '/muse']) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);

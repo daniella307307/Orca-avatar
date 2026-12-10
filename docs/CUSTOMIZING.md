@@ -2,6 +2,8 @@
 
 ## Add a module
 
+ORCA ships with Me, Diary, Dreams, Inbox and the twin's world. To add another:
+
 1. Create `src/modules/<name>/<Name>Page.tsx`.
 2. Register it in `src/app/modules.ts` (`id`, `label`, `path`, `icon`).
 3. Add a lazy route in `src/app/App.tsx`.
@@ -42,14 +44,18 @@ Add an id to `ENVIRONMENTS`, a palette to `PALETTES` in `world/WorldScene.tsx`, 
 
 ## Re-skin
 
-All colours, radii and layers are CSS custom properties in `src/design/tokens.css`. ORCA tokens are unprefixed, and Muse's identity uses `--muse-*`. Keep `--z-muse-canvas` below `--z-drawer` and `--z-modal`.
+All colours, fonts, radii and layers are CSS custom properties in `src/design/tokens.css`: a pastel palette (`--lilac`, `--pink-soft`, `--mint-soft`, `--butter-soft`, `--sky-soft`), Fredoka and Nunito from Google Fonts, and a drifting star layer (`--sparkle-a`, `--sparkle-b`, switched off under `prefers-reduced-motion`). ORCA tokens are unprefixed, and the twin's dreamy night world uses `--muse-*`.
+
+## Add a vibe or favourite
+
+Add a row to `VIBES` or `FAVORITE_SLOTS` in `src/me/profile.ts`. The profile card, sanitizer and types follow from the table. For a vibe tint on the Me hero, add a `[data-vibe='…']` rule in `src/modules/me/me.module.css`. Keep `--z-muse-canvas` below `--z-drawer` and `--z-modal`.
 
 ## Use Muse in another React app
 
 Copy `src/activity`, `src/avatar`, `src/platform` and `src/design/overlays.ts`, then:
 
 ```tsx
-connectMuse(activityBus, { home: 'Home', reports: 'Reports' }); // once at startup
+connectMuse(activityBus, { me: 'Me', reports: 'Reports' }); // once at startup
 
 <Layout>
   <Outlet />
