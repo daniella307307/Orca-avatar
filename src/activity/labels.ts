@@ -9,7 +9,7 @@ const NOTIFICATION_LABELS: Record<NotificationCategory, string> = {
 };
 
 const INTERACTION_LABELS: Record<InteractionTarget, string> = {
-  avatar: 'Said hello to Muse',
+  avatar: 'Said hello to your twin',
   lamp: 'Played with the lamp',
   orb: 'Gazed into the star orb',
   vanity: 'Checked the vanity',
@@ -30,15 +30,15 @@ export function describeActivity(event: ActivityEvent, modules: ModuleNames): st
     case 'route.changed':
       return `Visited ${modules[event.module] ?? 'a module'}`;
     case 'editing.started':
-      return 'Worked in a form';
+      return 'Wrote something';
     case 'reading.started':
-      return 'Read a document';
+      return 'Read something';
     case 'avatar.interacted':
       return INTERACTION_LABELS[event.target];
     case 'notification.received':
       return NOTIFICATION_LABELS[event.category];
     case 'task.completed':
-      return 'Completed a task';
+      return 'Made a dream come true';
     case 'editing.ended':
     case 'reading.ended':
     case 'request.started':

@@ -25,3 +25,17 @@ describe('timeline labels', () => {
     expect(describeActivity({ type: 'route.changed', module: 'patient-1234' }, {})).toBe('Visited a module');
   });
 });
+
+describe('privacy of the timeline', () => {
+  it('has fixed wording for the diary and dreams moments', () => {
+    expect(describeActivity({ type: 'editing.started' }, {})).toBe('Wrote something');
+    expect(describeActivity({ type: 'task.completed' }, {})).toBe('Made a dream come true');
+  });
+
+  it('never echoes extra fields smuggled onto an event', () => {
+    for (const event of ALL) {
+      const label = describeActivity({ ...event, text: 'dear diary, my secret', title: 'learn to surf' } as unknown as ActivityEvent, {});
+      expect(label ?? '').not.toMatch(/secret|surf|diary/);
+    }
+  });
+});

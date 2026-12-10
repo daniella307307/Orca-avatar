@@ -10,7 +10,7 @@ const fold = (events: ActivityEvent[], start = Date.UTC(2026, 11, 9, 9)) =>
 describe('activity history', () => {
   it('records generic labels only', () => {
     const s = fold([{ type: 'route.changed', module: 'tasks' }, { type: 'task.completed' }, { type: 'notification.received', category: 'reminder' }]);
-    expect(s.entries.map((e) => e.label)).toEqual(['Visited Tasks', 'Completed a task', 'Received a reminder']);
+    expect(s.entries.map((e) => e.label)).toEqual(['Visited Tasks', 'Made a dream come true', 'Received a reminder']);
   });
 
   it('skips plumbing events in the timeline', () => {

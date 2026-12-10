@@ -7,13 +7,14 @@ export interface OrcaModule {
   readonly icon: string;
 }
 
-/** Add an entry here (and a route in App.tsx) to plug a new module into ORCA and Muse. */
+/** Add an entry here (and a route in App.tsx) to plug a new module into ORCA and your twin. */
 export const MODULES: readonly OrcaModule[] = [
-  { id: 'home', label: 'Home', path: '/', icon: '⌂' },
-  { id: 'tasks', label: 'Tasks', path: '/tasks', icon: '✓' },
-  { id: 'library', label: 'Library', path: '/library', icon: '❏' },
-  { id: 'notifications', label: 'Notifications', path: '/notifications', icon: '◔' },
-  { id: 'muse', label: 'Muse', path: '/muse', icon: '✦' },
+  { id: 'me', label: 'Me', path: '/', icon: '🌸' },
+  { id: 'diary', label: 'Diary', path: '/diary', icon: '📖' },
+  { id: 'dreams', label: 'Dreams', path: '/dreams', icon: '🌠' },
+  { id: 'inbox', label: 'Inbox', path: '/inbox', icon: '💌' },
+  // Shown in the nav as "{twin name}'s world"; the timeline only ever says "your twin's world".
+  { id: 'muse', label: 'Your twin’s world', path: '/muse', icon: '✦' },
 ];
 
 export const MODULE_NAMES: ModuleNames = Object.fromEntries(MODULES.map((m) => [m.id, m.label]));

@@ -1,28 +1,32 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import HomePage from '../modules/home/HomePage';
+import { useTwinName } from '../me/profile';
+import MePage from '../modules/me/MePage';
 import { AppShell } from './AppShell';
 import { MODULE_NAMES } from './modules';
 import { RouteError } from './RouteError';
 
-const TasksPage = lazy(() => import('../modules/tasks/TasksPage'));
-const LibraryPage = lazy(() => import('../modules/library/LibraryPage'));
-const NotificationsPage = lazy(() => import('../modules/notifications/NotificationsPage'));
+const DiaryPage = lazy(() => import('../modules/diary/DiaryPage'));
+const DreamsPage = lazy(() => import('../modules/dreams/DreamsPage'));
+const InboxPage = lazy(() => import('../modules/inbox/InboxPage'));
 const MuseWorld = lazy(() => import('../avatar/world/MuseWorld'));
 
 const page = (node: React.ReactNode) => <Suspense fallback={null}>{node}</Suspense>;
+
+function TwinWorld() {
+  return <MuseWorld modules={MODULE_NAMES} twinName={useTwinName()} />;
+}
 
 const router = createBrowserRouter([
   {
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { path: '/', element: <HomePage /> },
-      { path: '/tasks', element: page(<TasksPage />) },
-      { path: '/library', element: page(<LibraryPage />) },
-      { path: '/library/:slug', element: page(<LibraryPage />) },
-      { path: '/notifications', element: page(<NotificationsPage />) },
-      { path: '/muse', element: page(<MuseWorld modules={MODULE_NAMES} />) },
+      { path: '/', element: <MePage /> },
+      { path: '/diary', element: page(<DiaryPage />) },
+      { path: '/dreams', element: page(<DreamsPage />) },
+      { path: '/inbox', element: page(<InboxPage />) },
+      { path: '/muse', element: page(<TwinWorld />) },
     ],
   },
 ]);

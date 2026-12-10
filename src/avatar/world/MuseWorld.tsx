@@ -20,7 +20,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** The dedicated Muse environment. Lazy-loaded as its own route chunk. */
-export default function MuseWorld({ modules }: { modules: ModuleNames }) {
+export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: ModuleNames; twinName?: string }) {
   const [tab, setTab] = useState<Tab>('wardrobe');
   const environment = useMusePreferences((p) => p.look.environment);
   const state = useAvatarEngine((e) => e.state);
@@ -30,13 +30,14 @@ export default function MuseWorld({ modules }: { modules: ModuleNames }) {
       <header className={s.head}>
         <div>
           <h1 className={s.title}>
-            Scorpio <em>Muse</em>
+            {twinName}
+            <em>’s world</em>
           </h1>
           <p className={s.sub}>Your digital twin, in her own little universe.</p>
         </div>
       </header>
 
-      <section className={s.stage} aria-label="Muse’s world. Drag to look around, tap objects to play.">
+      <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`}>
         <div className={s.stageView}>
           {hasWebGL() ? (
             <MuseView framing="world">
@@ -49,7 +50,7 @@ export default function MuseWorld({ modules }: { modules: ModuleNames }) {
         <div className={s.stageHud} role="status">
           <span aria-hidden>✦</span> {STATE_LABELS[state]}
         </div>
-        <div className={s.hint}>Drag to orbit · tap Muse, the orb, lamp, plant or mirror</div>
+        <div className={s.hint}>Drag to orbit · tap {twinName}, the orb, lamp, plant or mirror</div>
       </section>
 
       <aside className={s.side}>

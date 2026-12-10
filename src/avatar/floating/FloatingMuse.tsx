@@ -26,13 +26,15 @@ function useLastNotificationCategory() {
 export interface FloatingMuseProps {
   /** Route of the dedicated world; the companion hides there because Muse is already on screen. */
   worldPath?: string;
+  /** What the user calls their twin. */
+  twinName?: string;
 }
 
 /**
  * The companion that follows you through ORCA. Steps aside while any dialog or
  * drawer is open, never sits above modals, and can be collapsed, moved or hidden.
  */
-export function FloatingMuse({ worldPath = '/muse' }: FloatingMuseProps) {
+export function FloatingMuse({ worldPath = '/muse', twinName = 'Muse' }: FloatingMuseProps) {
   const { floating, dock, setFloating, setDock } = useMusePreferences();
   const state = useAvatarEngine((e) => e.state);
   const overlayOpen = useOverlays((o) => o.open > 0);
@@ -45,32 +47,32 @@ export function FloatingMuse({ worldPath = '/muse' }: FloatingMuseProps) {
   const dot = <span className={s.dot} data-state={state} aria-hidden />;
 
   return (
-    <aside className={`${s.dock} ${s[dock]} ${overlayOpen ? s.away : ''}`} aria-label="Muse, your digital twin" inert={overlayOpen || undefined}>
+    <aside className={`${s.dock} ${s[dock]} ${overlayOpen ? s.away : ''}`} aria-label={`${twinName}, your digital twin`} inert={overlayOpen || undefined}>
       {speech && floating !== 'hidden' && (
         <div className={s.bubble} role="status" aria-live="polite">
           {speech}
         </div>
       )}
       {floating === 'hidden' && (
-        <button className={s.restore} onClick={() => setFloating('compact')}>✦ Show Muse</button>
+        <button className={s.restore} onClick={() => setFloating('compact')}>✦ Show {twinName}</button>
       )}
       {floating === 'compact' && (
-        <button className={s.compact} onClick={() => setFloating('expanded')} aria-label={`Open Muse. She is ${label.toLowerCase()}.`} title={label}>
+        <button className={s.compact} onClick={() => setFloating('expanded')} aria-label={`Open ${twinName}. She is ${label.toLowerCase()}.`} title={label}>
           {!overlayOpen && <MuseSurface framing="portrait" interactive={false} mask="circle" />}
           {dot}
         </button>
       )}
       {floating === 'expanded' && (
-        <div className={s.card} role="group" aria-label="Muse">
+        <div className={s.card} role="group" aria-label={twinName}>
           <div className={s.cardHead}>
             <div>
-              <div className={s.name}>Scorpio Muse</div>
+              <div className={s.name}>{twinName}</div>
               <span className={s.status}>{dot}{label}</span>
             </div>
             <div style={{ display: 'flex', gap: 4 }}>
               <button className={s.iconBtn} onClick={() => setDock(dock === 'right' ? 'left' : 'right')} aria-label={`Move to the ${dock === 'right' ? 'left' : 'right'}`} title="Move">⇆</button>
               <button className={s.iconBtn} onClick={() => setFloating('compact')} aria-label="Minimize" title="Minimize">–</button>
-              <button className={s.iconBtn} onClick={() => setFloating('hidden')} aria-label="Hide Muse" title="Hide">✕</button>
+              <button className={s.iconBtn} onClick={() => setFloating('hidden')} aria-label={`Hide ${twinName}`} title="Hide">✕</button>
             </div>
           </div>
           <div className={s.stage}>
@@ -78,7 +80,7 @@ export function FloatingMuse({ worldPath = '/muse' }: FloatingMuseProps) {
           </div>
           <div className={s.cardFoot}>
             <Link className={s.worldLink} to={worldPath}>Enter her world ✦</Link>
-            <button className={s.iconBtn} onClick={() => activityBus.emit({ type: 'avatar.interacted', target: 'avatar' })} aria-label="Say hi to Muse" title="Say hi">♡</button>
+            <button className={s.iconBtn} onClick={() => activityBus.emit({ type: 'avatar.interacted', target: 'avatar' })} aria-label={`Say hi to ${twinName}`} title="Say hi">♡</button>
           </div>
         </div>
       )}
