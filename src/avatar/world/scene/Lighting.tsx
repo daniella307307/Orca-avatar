@@ -31,7 +31,7 @@ export function SceneLights({ palette, standY }: { palette: Palette; standY: num
   const soft = quality.shadows === 'soft';
   return (
     <>
-      <hemisphereLight args={[l.hemiSky, l.hemiGround, quality.environmentLighting ? 0.5 : 1.5]} />
+      <hemisphereLight args={[l.hemiSky, l.hemiGround, quality.environmentLighting ? 0.5 : 2.2]} />
       <directionalLight position={[2.5, 4.5, 4]} intensity={0.55} color={l.key} />
       <directionalLight position={[0.5, 3, -3.5]} intensity={0.9} color={l.rim} />
       {quality.environmentLighting && (
@@ -52,7 +52,9 @@ export function SceneLights({ palette, standY }: { palette: Palette; standY: num
         />
       )}
       {quality.environmentLighting && <spotLight position={[2.4, 3.6, 2.8]} angle={0.6} penumbra={1} intensity={30} decay={2} distance={12} color={l.fill} />}
-      {!quality.environmentLighting && <directionalLight position={[-3.5, 2.5, 2]} intensity={0.9} color={l.fill} />}
+      {/* Low tier has no spotlight or environment map, which is what lights the toon (MToon) materials on high. A strong directional key from the same side stands in for them, with a gentle fill. */}
+      {!quality.environmentLighting && <directionalLight position={[...KEY_LIGHT]} intensity={2.4} color={l.spot} />}
+      {!quality.environmentLighting && <directionalLight position={[-3.5, 2.5, 2]} intensity={1.3} color={l.fill} />}
       {quality.environmentLighting && (
         <Environment resolution={64} frames={1} environmentIntensity={0.4}>
           {/* A bright pastel dome, so metals and glass reflect cream and pink instead of black. */}
