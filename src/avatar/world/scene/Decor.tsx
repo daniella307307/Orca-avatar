@@ -7,6 +7,7 @@ import { useDisposable } from '../../three/useDisposable';
 import type { Palette } from '../palettes';
 import type { Vec3 } from './kit';
 import { glow, gradientTexture, lacquer, velvetOf, type WorldMaterials } from './materials';
+import { curtainGeometry } from './merged';
 
 /** An arch-topped slab: width `w`, total height `h`, centred on x with its base at y=0. */
 export function archShape(w: number, h: number): THREE.Shape {
@@ -150,7 +151,6 @@ export function Balloons({ position, colors, seed = 0 }: { position: Vec3; color
             <group key={c + i}>
               <mesh geometry={cylinder(0.002, 0.002, h, 4)} material={string} position={[x / 2, h / 2, z / 2]} rotation={[z / h, 0, -x / h]} />
               <mesh geometry={sphere(20)} material={mats[c]} position={[x, h + 0.16, z]} scale={[0.19, 0.23, 0.19]} castShadow />
-              <mesh geometry={cylinder(0.01, 0.025, 0.03, 8)} material={mats[c]} position={[x, h - 0.03, z]} />
             </group>
           );
         })}
@@ -226,7 +226,6 @@ export function ArchWindow({ m, palette, position, rotationY = 0, width = 1.6, h
 export function BackdropArch({ m, position }: { m: WorldMaterials; position: Vec3 }) {
   const panelMap = useDisposable(() => gradientTexture([[0, '#ffe3d3'], [0.45, '#ffc9e0'], [1, '#e2d2fb']]), []);
   const mats = useDisposable(() => ({ panel: new THREE.MeshBasicMaterial({ map: panelMap, toneMapped: false }), halo: glow('#fff7fb') }), [panelMap]);
-  const folds = Array.from({ length: 7 }, (_, i) => i);
   return (
     <group position={position}>
       <mesh geometry={archPane(3.2, 3.5)} material={mats.panel} position={[-0, 0, -0.06]} />
@@ -235,9 +234,7 @@ export function BackdropArch({ m, position }: { m: WorldMaterials; position: Vec
       <mesh geometry={torus(0.78, 0.012, 64)} material={m.metal} position={[0, 2.55, -0.01]} />
       {[-1, 1].map((side) => (
         <group key={side} position={[side * 2.05, 0, 0.1]}>
-          {folds.map((i) => (
-            <mesh key={i} geometry={cylinder(0.11, 0.13, 3.7, 14)} material={velvetOf(m)[side > 0 ? 1 : 0]} position={[side * (i * 0.15 - 0.45), 1.95, (i % 2) * 0.08]} castShadow receiveShadow />
-          ))}
+          <mesh geometry={curtainGeometry(1.0, 3.7, 3)} material={velvetOf(m)[side > 0 ? 1 : 0]} position={[0, 3.8, 0.04]} castShadow={false} receiveShadow />
           <mesh geometry={cylinder(0.012, 0.012, 1.35, 10)} material={m.metal} position={[side * 0.0, 3.82, 0.04]} rotation={[0, 0, Math.PI / 2]} />
           <mesh geometry={sphere(10)} material={m.metal} position={[side * 0.65, 3.82, 0.04]} scale={0.05} />
         </group>
@@ -247,4 +244,21 @@ export function BackdropArch({ m, position }: { m: WorldMaterials; position: Vec
       ))}
     </group>
   );
+}
+
+/** A ring of bulbs as one instanced mesh, for vanity mirrors. */
+export function BulbRing({ radius, count, material, position }: { radius: number; count: number; material: THREE.Material; position: Vec3 }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      dummy.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+      dummy.scale.setScalar(0.02);
+      dummy.updateMatrix();
+      mesh.current?.setMatrixAt(i, dummy.matrix);
+    }
+    if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
+  }, [radius, count]);
+  return <instancedMesh ref={mesh} args={[sphere(8), material, count]} position={position} frustumCulled={false} />;
 }

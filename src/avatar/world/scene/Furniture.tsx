@@ -1,6 +1,7 @@
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { box, cylinder, sphere, torus } from '../../three/geometry';
+import { mergedShape } from './merged';
 import { useDisposable } from '../../three/useDisposable';
 import type { Palette } from '../palettes';
 import { Perfume, Flowers } from './Decor';
@@ -74,12 +75,15 @@ export function SideTable({ m, position, children }: { m: WorldMaterials; positi
   );
 }
 
+/** Folded towels as one mesh. */
+const foldedStack = (n: number) =>
+  mergedShape(`stack:${n}`, Array.from({ length: n }, (_, k) => ({ geometry: box(0.3, 0.06, 0.26), position: [0, 0.03 + k * 0.062, 0] as const, rotation: [0, (k - 1) * 0.04, 0] as const })));
+
 const GARMENT_HEIGHTS = [0.95, 0.8, 1.05, 0.7, 0.9, 1.0, 0.75, 0.88];
 
 /** An open clothing rail: hangers carrying abstract pastel garment shapes, plus a folded-stack shelf. */
 export function WardrobeWall({ m, palette, position, rotationY = 0 }: Placed & Kit) {
   const fabrics = velvetOf(m);
-  const hanger = useDisposable(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }), []);
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       {/* rail */}
@@ -96,20 +100,14 @@ export function WardrobeWall({ m, palette, position, rotationY = 0 }: Placed & K
         const dress = i % 3 !== 1;
         return (
           <group key={i} position={[x, 1.6, 0]} rotation={[0, (i % 2 ? 1 : -1) * 0.12, 0]}>
-            <mesh geometry={box(0.3, 0.012, 0.012)} material={hanger} position={[0, -0.04, 0]} rotation={[0, 0, 0.35]} />
             <mesh geometry={cylinder(dress ? 0.07 : 0.1, dress ? 0.17 : 0.11, h, 14)} material={material} position={[0, -0.07 - h / 2, 0]} scale={[0.5, 1, 1]} castShadow />
-            {dress && <mesh geometry={cylinder(0.15, 0.19, 0.04, 14)} material={m.white} position={[0, -0.07 - h * 0.58, 0]} scale={[0.5, 1, 1]} />}
           </group>
         );
       })}
       {/* shelf above with folded stacks and a basket */}
       <mesh geometry={box(2.0, 0.04, 0.42)} material={m.lacquerWhite} position={[0, 2.1, -0.04]} castShadow />
-      {fabrics.map((_, i) => (
-        <group key={i} position={[-0.7 + i * 0.4, 2.12, -0.04]}>
-          {[0, 1, 2, 3].slice(0, 2 + (i % 3)).map((n) => (
-            <mesh key={n} geometry={box(0.3, 0.06, 0.26)} material={fabrics[(i + n) % 4]} position={[0, 0.03 + n * 0.062, 0]} rotation={[0, (n - 1) * 0.04, 0]} castShadow />
-          ))}
-        </group>
+      {fabrics.map((material, i) => (
+        <mesh key={i} geometry={foldedStack(2 + (i % 3))} material={material} position={[-0.7 + i * 0.4, 2.12, -0.04]} />
       ))}
       <mesh geometry={cylinder(0.14, 0.12, 0.2, 18)} material={lacquerBasket(palette)} position={[0.88, 2.24, -0.04]} />
       {/* shoe cubbies under the rail */}
@@ -146,12 +144,12 @@ export function ShoeBagShelf({ m, palette, position, rotationY = 0 }: Placed & K
       {/* heels on the two upper tiers */}
       {[tiers[2] ?? 0, tiers[3] ?? 0].map((y, row) =>
         SHOE_COLORS.map((c, i) => (
-          <Heel key={`${row}${i}`} material={shoeMats[c]!} metalMat={m.metal} position={[-0.54 + i * 0.215, y + 0.018, 0.02]} rotationY={0.3 - (i % 2) * 0.6} />
+          <Heel key={`${row}${i}`} material={shoeMats[c]!} position={[-0.54 + i * 0.215, y + 0.018, 0.02]} rotationY={0.3 - (i % 2) * 0.6} />
         )),
       )}
       {/* handbags */}
       {BAG_COLORS.map((c, i) => (
-        <Bag key={c} material={bagMats[c]!} metalMat={m.metal} position={[-0.5 + i * 0.34, (tiers[1] ?? 0) + 0.018, 0]} scale={0.9 + (i % 2) * 0.12} />
+        <Bag key={c} material={bagMats[c]!} position={[-0.5 + i * 0.34, (tiers[1] ?? 0) + 0.018, 0]} scale={0.9 + (i % 2) * 0.12} />
       ))}
       {[0, 1, 2].map((i) => (
         <mesh key={i} geometry={box(0.34, 0.14, 0.26)} material={velvetOf(m)[(i + 1) % 4]} position={[-0.45 + i * 0.45, (tiers[0] ?? 0) + 0.09, 0]} castShadow />
@@ -161,25 +159,27 @@ export function ShoeBagShelf({ m, palette, position, rotationY = 0 }: Placed & K
   );
 }
 
-function Heel({ material, metalMat, position, rotationY }: { material: THREE.Material; metalMat: THREE.Material; position: Vec3; rotationY: number }) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]} scale={0.95}>
-      <mesh geometry={box(0.07, 0.014, 0.2)} material={material} position={[0, 0.095, 0.0]} rotation={[-0.35, 0, 0]} castShadow />
-      <mesh geometry={box(0.075, 0.07, 0.07)} material={material} position={[0, 0.045, -0.085]} />
-      <mesh geometry={box(0.07, 0.04, 0.09)} material={material} position={[0, 0.045 + 0.05, 0.065]} rotation={[0.2, 0, 0]} />
-      <mesh geometry={cylinder(0.008, 0.01, 0.09, 8)} material={metalMat} position={[0, 0.045, -0.095]} />
-    </group>
-  );
+/** A court shoe: sole, toe box, vamp and stiletto baked into one mesh. */
+const heelGeometry = () =>
+  mergedShape('heel', [
+    { geometry: box(0.07, 0.014, 0.2), position: [0, 0.095, 0.0], rotation: [-0.35, 0, 0] },
+    { geometry: box(0.075, 0.07, 0.07), position: [0, 0.045, -0.085] },
+    { geometry: box(0.07, 0.04, 0.09), position: [0, 0.095, 0.065], rotation: [0.2, 0, 0] },
+    { geometry: cylinder(0.008, 0.01, 0.09, 8), position: [0, 0.045, -0.095] },
+  ]);
+
+function Heel({ material, position, rotationY }: { material: THREE.Material; position: Vec3; rotationY: number }) {
+  return <mesh geometry={heelGeometry()} material={material} position={position} rotation={[0, rotationY, 0]} scale={0.95} castShadow />;
 }
 
-function Bag({ material, metalMat, position, scale = 1 }: { material: THREE.Material; metalMat: THREE.Material; position: Vec3; scale?: number }) {
-  return (
-    <group position={position} scale={scale}>
-      <RoundedBox args={[0.26, 0.2, 0.1]} radius={0.04} smoothness={3} position={[0, 0.1, 0]} material={material} castShadow />
-      <mesh geometry={torus(0.07, 0.009, 18)} material={metalMat} position={[0, 0.22, 0]} scale={[1, 1, 1]} />
-      <mesh geometry={box(0.04, 0.03, 0.012)} material={metalMat} position={[0, 0.17, 0.052]} />
-    </group>
-  );
+const bagGeometry = () =>
+  mergedShape('bag', [
+    { geometry: box(0.26, 0.2, 0.1), position: [0, 0.1, 0] },
+    { geometry: torus(0.07, 0.009, 18), position: [0, 0.22, 0] },
+  ]);
+
+function Bag({ material, position, scale = 1 }: { material: THREE.Material; position: Vec3; scale?: number }) {
+  return <mesh geometry={bagGeometry()} material={material} position={position} scale={scale} castShadow />;
 }
 
 /** A console with flowers, perfume and a stack of books, for the corner by the vanity. */

@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { box } from '../../three/geometry';
 import { useDisposable } from '../../three/useDisposable';
+import { mergedShape } from './merged';
 import type { Palette } from '../palettes';
 import { gradientTexture, type WorldMaterials } from './materials';
+
+/** All skirting and crown pieces baked into one mesh. */
+const mouldingGeometry = (list: readonly (readonly [number, number, number, number, number, number])[]) =>
+  mergedShape(`mouldings:${list.join('|')}`, list.map(([w, h, d, x, y, z]) => ({ geometry: box(w, h, d), position: [x, y, z] as const })));
 
 export const ROOM = { width: 9.2, backZ: -4.2, frontZ: 7, height: 4.2 } as const;
 
@@ -53,9 +58,7 @@ export function RoomShell({ materials: m, palette }: { materials: WorldMaterials
         <planeGeometry args={[depth, height]} />
       </mesh>
       {/* baseboards and a crown moulding */}
-      {mouldings.map(([w, h, d, x, y, z], i) => (
-        <mesh key={i} geometry={box(w, h, d)} material={m.trim} position={[x, y, z]} />
-      ))}
+      <mesh geometry={mouldingGeometry(mouldings)} material={m.trim} />
       <SkyDome palette={palette} />
     </group>
   );

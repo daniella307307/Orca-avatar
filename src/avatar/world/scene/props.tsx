@@ -6,6 +6,8 @@ import { quality } from '../../three/Stage';
 import { useDisposable } from '../../three/useDisposable';
 import type { Palette } from '../palettes';
 import { glow, lacquer, metal } from './materials';
+import { mergedShape } from './merged';
+import { BulbRing } from './Decor';
 import { useClickable, type Vec3 } from './kit';
 
 /** Crystal orb on a pedestal. Tap it to light it up. */
@@ -65,6 +67,23 @@ export function Lamp({ position, palette }: { position: Vec3; palette: Palette }
   );
 }
 
+/** Six tall or five short fronds baked into one mesh. */
+const leafGeometry = (tall: boolean) =>
+  mergedShape(
+    `fern:${tall}`,
+    Array.from({ length: 11 }, (_, i) => i)
+      .filter((i) => (i % 2 === 0) === tall)
+      .map((i) => {
+        const a = (i / 11) * Math.PI * 2;
+        return {
+          geometry: sphere(12),
+          scale: [0.05, tall ? 0.36 : 0.26, 0.13] as const,
+          position: [Math.cos(a) * 0.1, tall ? 0.3 : 0.22, Math.sin(a) * 0.1] as const,
+          rotation: [Math.sin(a) * 0.55, -a, -Math.cos(a) * 0.55] as const,
+        };
+      }),
+  );
+
 /** Potted fern. Tap to make it wiggle. */
 export function Plant({ position, palette, scale = 1 }: { position: Vec3; palette: Palette; scale?: number }) {
   const leaves = useRef<THREE.Group>(null);
@@ -83,21 +102,8 @@ export function Plant({ position, palette, scale = 1 }: { position: Vec3; palett
       <mesh geometry={cylinder(0.2, 0.14, 0.36, 24)} material={mats.pot} position={[0, 0.18, 0]} castShadow />
       <mesh geometry={torus(0.2, 0.012, 24)} material={mats.rim} position={[0, 0.36, 0]} rotation={[Math.PI / 2, 0, 0]} />
       <group ref={leaves} position={[0, 0.36, 0]}>
-        {Array.from({ length: 11 }, (_, i) => {
-          const a = (i / 11) * Math.PI * 2;
-          const tall = i % 2 === 0;
-          return (
-            <mesh
-              key={i}
-              geometry={sphere(12)}
-              material={tall ? mats.leaf : mats.leaf2}
-              scale={[0.05, tall ? 0.36 : 0.26, 0.13]}
-              position={[Math.cos(a) * 0.1, tall ? 0.3 : 0.22, Math.sin(a) * 0.1]}
-              rotation={[Math.sin(a) * 0.55, -a, -Math.cos(a) * 0.55]}
-              castShadow
-            />
-          );
-        })}
+        <mesh geometry={leafGeometry(true)} material={mats.leaf} castShadow />
+        <mesh geometry={leafGeometry(false)} material={mats.leaf2} castShadow />
       </group>
     </group>
   );
@@ -140,10 +146,7 @@ export function Vanity({ position, rotationY = 0, onOpen, palette }: { position:
         <circleGeometry args={[0.36, 48]} />
       </mesh>
       <mesh geometry={torus(0.37, 0.018, 48)} material={mats.gold} position={[0, 1.4, -0.195]} />
-      {Array.from({ length: 16 }, (_, i) => {
-        const a = (i / 16) * Math.PI * 2;
-        return <mesh key={i} geometry={sphere(8)} material={mats.bulb} scale={0.02} position={[Math.cos(a) * 0.435, 1.4 + Math.sin(a) * 0.435, -0.18]} />;
-      })}
+      <BulbRing radius={0.435} count={16} material={mats.bulb} position={[0, 1.4, -0.18]} />
       <mesh geometry={box(0.04, 0.3, 0.04)} material={mats.gold} position={[0, 0.95, -0.2]} />
       {/* things on the desk */}
       <mesh geometry={cylinder(0.035, 0.04, 0.11, 16)} material={mats.crystal} position={[-0.38, 0.84, 0.05]} />

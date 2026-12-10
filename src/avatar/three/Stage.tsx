@@ -28,6 +28,7 @@ export default function MuseCanvas() {
     <Canvas
       className="muse-canvas"
       dpr={quality.dpr}
+      shadows={quality.shadows === 'soft' ? 'soft' : false}
       frameloop={frameloop}
       eventSource={eventSource}
       eventPrefix="client"
@@ -153,7 +154,7 @@ export function MuseView({ framing, className, children, interactive = true, mas
       {/* World rooms bring their own lights; thumbnails share the simple studio rig. */}
       {framing !== 'world' && <StudioLights />}
       {framing === 'world' && <WorldControls reducedMotion={reducedMotion} />}
-      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} />
+      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} />
       {children}
       {mask === 'circle' && <CircleMask />}
     </View>

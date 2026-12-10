@@ -25,7 +25,7 @@ const env = arg('env', '');
 const port = Number(arg('port', 5202));
 const stage = arg('stage', false);
 
-const server = spawn('npx', ['vite', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
+const server = spawn('npx', ['vite', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore', detached: true });
 const url = `http://localhost:${port}`;
 for (let i = 0; i < 60; i++) {
   try { if ((await fetch(url)).ok) break; } catch { /* starting */ }
@@ -52,5 +52,5 @@ try {
   console.log(file);
 } finally {
   await browser.close();
-  server.kill('SIGTERM');
+  try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ }
 }

@@ -8,6 +8,7 @@ import { CHARACTER } from '../../customization/character';
 import { useAvatarEngine } from '../../engine/controller';
 import { Accessories, GroundShadow, HeldProps } from '../accessories';
 import { usePropMaterials } from '../materials';
+import { liteSwap, reflectionLod } from '../reflectionLod';
 import { computePose, JOINTS, type Expression } from '../poses';
 import { disposeVrm, loadVrm } from './loadVrm';
 import { BONES, boneRotation } from './retarget';
@@ -20,6 +21,12 @@ export interface MuseVrmProps {
   onSelect?: () => void;
   /** Height of the floor she stands on (a raised runway, say). */
   standY?: number;
+  /** Cast real shadows (high tier world view only). */
+  castShadow?: boolean;
+  /** Draw the cheap blob under her feet. Off when real or contact shadows replace it. */
+  groundShadow?: boolean;
+  /** Draw cheap stand-in materials while a planar reflection pass is running. */
+  reflectable?: boolean;
 }
 
 const ZERO = [0, 0, 0] as const;
@@ -68,7 +75,7 @@ function useVrm(url: string): VRM | null {
  * render loop, so state changes never re-render React. The pose library is
  * authored once and retargeted onto whichever VRM `CHARACTER` points at.
  */
-export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0 }: MuseVrmProps) {
+export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0, castShadow = false, groundShadow = true, reflectable = false }: MuseVrmProps) {
   const vrm = useVrm(CHARACTER.modelUrl);
   const m = usePropMaterials(look.outfitColor);
   const invalidate = useThree((s) => s.invalidate);
@@ -85,6 +92,17 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
     applyTints(vrm.scene, { skin: look.skinTone, hair: look.hairColor, outfit: look.outfitColor, shoes });
     invalidate();
   }, [vrm, look.skinTone, look.hairColor, look.outfitColor, invalidate]);
+
+  useEffect(() => {
+    if (!vrm || !reflectable) return;
+    return reflectionLod.register(liteSwap(vrm.scene));
+  }, [vrm, reflectable]);
+
+  useEffect(() => {
+    vrm?.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = castShadow;
+    });
+  }, [vrm, castShadow]);
 
   useFrame(({ clock }, dt) => {
     if (!vrm) return;
@@ -152,7 +170,7 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
           </>
         )}
       </group>
-      <GroundShadow />
+      {groundShadow && <GroundShadow />}
       {sparkles && (
         <group ref={sparkle} visible={false}>
           <Sparkles count={40} scale={[1.2, 2, 1.2]} position={[0, 1, 0]} size={4} speed={0.6} color="#f3c9ff" />
