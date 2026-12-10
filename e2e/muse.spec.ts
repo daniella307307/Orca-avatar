@@ -104,3 +104,55 @@ test('layout fits small screens without horizontal scroll', async ({ page }) => 
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
 });
+
+test('camera view buttons change the view', async ({ page }) => {
+  await page.goto('/muse');
+  const views = page.getByRole('group', { name: 'Camera angle' });
+  await expect(views.getByRole('button', { name: 'Front' })).toHaveAttribute('aria-pressed', 'true');
+  const stage = page.locator('[data-muse-stage]');
+  await page.waitForTimeout(1500);
+  const front = await stage.screenshot();
+
+  await views.getByRole('button', { name: 'Side' }).click();
+  await expect(views.getByRole('button', { name: 'Side' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(views.getByRole('button', { name: 'Front' })).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => !(await stage.screenshot()).equals(front), { timeout: 30_000 }).toBe(true);
+
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Rotate left' }).click();
+  await views.getByRole('button', { name: 'Face' }).click();
+  await expect(views.getByRole('button', { name: 'Face' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the runway button runs a whole show and then is ready again', async ({ page }) => {
+  await page.goto('/muse');
+  const stage = page.getByRole('region', { name: /world/i });
+  // Its label changes while the show runs, so find it by its group.
+  const runway = page.getByRole('group', { name: 'Runway' }).getByRole('button');
+  await expect(stage).toHaveAttribute('data-show', 'idle');
+  await runway.click();
+  await expect(runway).toBeDisabled();
+  await expect(stage).not.toHaveAttribute('data-show', 'idle');
+  await expect(stage).toHaveAttribute('data-show', 'done', { timeout: 60_000 });
+  await expect(runway).toBeEnabled();
+});
+
+test('the camera follows her down the runway', async ({ page }) => {
+  await page.goto('/muse');
+  const follow = page.getByRole('button', { name: 'Follow runway' });
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Runway', exact: true }).click();
+  await expect(page.getByRole('region', { name: /world/i })).toHaveAttribute('data-show', 'done', { timeout: 60_000 });
+});
+
+test('the environment switch swaps rooms; the runway belongs to the atelier', async ({ page }) => {
+  await page.goto('/muse');
+  const rooms = page.getByRole('group', { name: 'Environment' });
+  await expect(rooms.getByRole('button', { name: 'Pastel atelier' })).toHaveAttribute('aria-pressed', 'true');
+  await rooms.getByRole('button', { name: 'Lilac studio' }).click();
+  await expect(rooms.getByRole('button', { name: 'Lilac studio' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Runway', exact: true })).toHaveCount(0);
+  await rooms.getByRole('button', { name: 'Pastel atelier' }).click();
+  await expect(page.getByRole('button', { name: 'Runway', exact: true })).toBeVisible();
+});
