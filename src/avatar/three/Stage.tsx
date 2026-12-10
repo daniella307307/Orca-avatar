@@ -63,7 +63,7 @@ export type Framing = 'portrait' | 'full' | 'world';
 const CAMERAS: Record<Framing, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
   portrait: { position: [0, 1.66, 1.0], target: [0, 1.62, 0], fov: 26 },
   full: { position: [0, 0.98, 3.75], target: [0, 0.9, 0], fov: 28 },
-  world: { position: [0.4, 1.5, 6.6], target: [0, 1.0, 0], fov: 34 },
+  world: { position: [0.35, 1.3, 3.7], target: [0, 0.85, 0], fov: 34 },
 };
 
 function FramedCamera({ framing }: { framing: Framing }) {

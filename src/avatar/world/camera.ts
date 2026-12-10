@@ -17,13 +17,13 @@ export interface CameraPreset {
 }
 
 export const CAMERA_PRESETS: Record<CameraPresetId, CameraPreset> = {
-  front: { label: 'Front', position: [0.4, 1.5, 6.6], target: [0, 1.0, 0], fov: 34 },
-  'three-quarter': { label: 'Three-quarter', position: [3.6, 1.5, 5.2], target: [0, 1.0, 0], fov: 34 },
-  side: { label: 'Side', position: [5.8, 1.35, 0.4], target: [0, 1.0, 0], fov: 34 },
-  back: { label: 'Back', position: [-0.5, 1.45, -3.2], target: [0, 1.0, 0], fov: 38 },
-  face: { label: 'Face', position: [0.35, 1.78, 1.6], target: [0, 1.74, 0], fov: 24 },
-  shoes: { label: 'Shoes', position: [1.0, 0.4, 2.3], target: [0, 0.2, 0], fov: 30 },
-  'runway-follow': { label: 'Follow runway', position: [1.3, 0.9, 4.2], target: [0, 0.9, 0], fov: 38, follow: true },
+  front: { label: 'Front', position: [0.35, 1.3, 3.7], target: [0, 0.85, 0], fov: 34 },
+  'three-quarter': { label: 'Three-quarter', position: [2.7, 1.35, 3.1], target: [0, 0.85, 0], fov: 34 },
+  side: { label: 'Side', position: [4.0, 1.3, 0.3], target: [0, 0.85, 0], fov: 34 },
+  back: { label: 'Back', position: [-0.4, 1.3, -3.2], target: [0, 0.85, 0], fov: 34 },
+  face: { label: 'Face', position: [0.3, 1.58, 1.7], target: [0, 1.56, 0], fov: 24 },
+  shoes: { label: 'Shoes', position: [0.9, 0.45, 2.0], target: [0, 0.3, 0], fov: 34 },
+  'runway-follow': { label: 'Follow runway', position: [1.1, 1.1, 3.6], target: [0, 0.85, 0], fov: 34, follow: true },
 };
 
 export const CAMERA_PRESET_IDS = Object.keys(CAMERA_PRESETS) as CameraPresetId[];

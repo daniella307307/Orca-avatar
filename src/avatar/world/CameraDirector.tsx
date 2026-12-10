@@ -21,7 +21,8 @@ export function CameraDirector({ reducedMotion, anchor }: { reducedMotion: boole
   const preset = useCameraDirector((s) => s.preset);
   const fov = useRef(CAMERA_PRESETS[preset].fov);
   const lastCommand = useRef(useCameraDirector.getState().command?.id ?? 0);
-  const arrived = useRef(false);
+  // drei rebuilds the controls when the default camera is swapped in, so remember which instance has been placed.
+  const placed = useRef<CameraControlsImpl | null>(null);
   // The controls listen on the stage, not the whole page, so dragging a panel never spins the room.
   const domElement = useMemo(() => document.querySelector<HTMLElement>('[data-muse-stage]') ?? undefined, []);
 
@@ -40,11 +41,11 @@ export function CameraDirector({ reducedMotion, anchor }: { reducedMotion: boole
     if (!c) return;
     const p = CAMERA_PRESETS[preset];
     const at = p.follow ? (anchor?.() ?? { x: 0, z: 0 }) : { x: 0, z: 0 };
-    const animate = arrived.current && !reducedMotion;
-    arrived.current = true;
+    const animate = placed.current === c && !reducedMotion;
+    placed.current = c;
     void c.setLookAt(p.position[0] + at.x, p.position[1], p.position[2] + at.z, p.target[0] + at.x, p.target[1], p.target[2] + at.z, animate);
     if (!animate) fov.current = p.fov;
-  }, [preset, reducedMotion, anchor]);
+  }, [preset, reducedMotion, anchor, camera]);
 
   useFrame((_, dt) => {
     const c = controls.current;
