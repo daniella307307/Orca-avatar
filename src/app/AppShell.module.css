@@ -17,7 +17,7 @@
 .link.active { background: var(--butter-soft); color: var(--text); box-shadow: 0 0 0 2px var(--card-edge), 0 6px 14px var(--glow); }
 .icon { width: 24px; text-align: center; }
 .linkText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.suffix { margin-left: -10px; white-space: nowrap; }
+
 .badge { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent-2); color: #fff; font-size: 12px; font-weight: 800; text-align: center; }
 .main { min-width: 0; padding-bottom: var(--main-pad-bottom); }
 .shell { --main-pad-bottom: 120px; }

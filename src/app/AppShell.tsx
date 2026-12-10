@@ -31,10 +31,10 @@ export function AppShell() {
           <NavLink key={m.id} to={m.path} end={m.path === '/'} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''} ${m.id === 'muse' ? s.museLink : ''}`}>
             <span className={s.icon} aria-hidden>{m.icon}</span>
             {m.id === 'muse' ? (
-              <>
-                <span className={s.linkText}>{twinName}</span>
+              <span className={s.linkText}>
+                {twinName}
                 <span className={s.suffix}>’s world</span>
-              </>
+              </span>
             ) : (
               m.label
             )}

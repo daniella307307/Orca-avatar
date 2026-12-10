@@ -16,7 +16,7 @@
 }
 .head { grid-area: head; display: flex; flex-wrap: wrap; gap: 12px; align-items: end; justify-content: space-between; }
 .title { font-family: var(--font-display); font-size: clamp(28px, 4vw, 40px); font-weight: 600; }
-.title em { font-style: italic; background: linear-gradient(90deg, var(--muse-glow), var(--muse-gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.title em { padding-right: 0.15em; font-style: italic; background: linear-gradient(90deg, var(--muse-glow), var(--muse-gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sub { color: var(--muse-muted); margin: 4px 0 0; }
 
 .stage {

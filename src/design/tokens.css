@@ -162,6 +162,7 @@ body::after { background: var(--sparkle-b) 0 0 / 340px 340px; animation: drift-b
 h1, h2, h3 { line-height: 1.2; margin: 0; font-family: var(--font-display); font-weight: 600; }
 button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--accent-strong); }
+::placeholder { color: var(--text-muted); opacity: 1; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .visually-hidden {
   position: absolute !important; width: 1px; height: 1px; overflow: hidden;
