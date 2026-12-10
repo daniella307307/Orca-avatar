@@ -1,0 +1,17 @@
+.bar {
+  position: absolute; top: 12px; left: 12px; right: 12px; z-index: var(--z-muse-chrome);
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: space-between;
+  pointer-events: none;
+}
+.group {
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; pointer-events: auto;
+  background: var(--glass); border: 2px solid var(--card-edge); box-shadow: var(--shadow); backdrop-filter: blur(10px);
+}
+.btn, .icon {
+  border: 0; border-radius: 999px; cursor: pointer; font-weight: 700; font-size: 13px; line-height: 1;
+  background: transparent; color: var(--text); padding: 8px 12px; min-height: 36px;
+}
+.icon { min-width: 36px; padding: 8px; font-size: 18px; }
+.btn:hover, .icon:hover { background: var(--accent-soft); }
+.btn[aria-pressed='true'] { background: var(--accent-strong); color: var(--on-accent); }
+.btn:focus-visible, .icon:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }

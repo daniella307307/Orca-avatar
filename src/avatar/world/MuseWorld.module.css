@@ -23,7 +23,8 @@
   grid-area: stage; position: relative; min-height: 420px; border-radius: var(--radius-lg); overflow: hidden;
   border: 1px solid var(--muse-line); background: radial-gradient(70% 60% at 50% 45%, rgba(91, 33, 82, 0.5), transparent), var(--muse-ink);
 }
-.stageView { position: absolute; inset: 0; }
+.stage:focus-visible { outline-offset: -4px; }
+.stageView { position: absolute; inset: 0; touch-action: none; }
 .stageHud {
   position: absolute; left: 14px; bottom: 14px; z-index: var(--z-muse-chrome);
   display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 999px;

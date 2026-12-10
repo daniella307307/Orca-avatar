@@ -4,11 +4,14 @@ import { useMusePreferences } from '../customization/preferences';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { MuseSurface } from '../MuseSurface';
-import { hasWebGL } from '../three/capabilities';
+import { hasWebGL, usePrefersReducedMotion } from '../three/capabilities';
 import { MuseView } from '../three/Stage';
 import { ActivityPanel } from './ActivityPanel';
+import { CameraDirector } from './CameraDirector';
+import { useCameraDirector } from './camera';
 import { MilestonesPanel } from './MilestonesPanel';
 import s from './MuseWorld.module.css';
+import { CameraBar } from './StageControls';
 import { WardrobePanel } from './Wardrobe';
 import { ENVIRONMENT_SCENES } from './environments';
 import { WorldScene } from './WorldScene';
@@ -25,6 +28,18 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
   const [tab, setTab] = useState<Tab>('wardrobe');
   const environment = useMusePreferences((p) => p.look.environment);
   const state = useAvatarEngine((e) => e.state);
+  const reducedMotion = usePrefersReducedMotion();
+  const nudge = useCameraDirector((c) => c.nudge);
+  const webgl = hasWebGL();
+  // Arrow keys and +/- steer the camera when the stage itself has focus.
+  const onStageKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    const steps: Record<string, [Parameters<typeof nudge>[0], number]> = { ArrowLeft: ['rotate', -15], ArrowRight: ['rotate', 15], '+': ['zoom', 0.6], '=': ['zoom', 0.6], '-': ['zoom', -0.6] };
+    const step = steps[e.key];
+    if (!step) return;
+    e.preventDefault();
+    nudge(...step);
+  };
 
   return (
     <div className={s.world}>
@@ -38,20 +53,22 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
         </div>
       </header>
 
-      <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`}>
-        <div className={s.stageView}>
-          {hasWebGL() ? (
+      <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`} tabIndex={webgl ? 0 : undefined} onKeyDown={onStageKey}>
+        <div className={s.stageView} data-muse-stage>
+          {webgl ? (
             <MuseView framing="world" standY={ENVIRONMENT_SCENES[environment].standY}>
+              <CameraDirector reducedMotion={reducedMotion} />
               <WorldScene environment={environment} onOpenWardrobe={() => setTab('wardrobe')} />
             </MuseView>
           ) : (
             <MuseSurface framing="world" />
           )}
         </div>
+        {webgl && <CameraBar />}
         <div className={s.stageHud} role="status">
           <span aria-hidden>✦</span> {STATE_LABELS[state]}
         </div>
-        <div className={s.hint}>Drag to orbit · tap {twinName}, the orb, lamp, plant or mirror</div>
+        <div className={s.hint}>Drag to orbit · scroll or pinch to zoom · tap {twinName}, the orb, lamp, plant or mirror</div>
       </section>
 
       <aside className={s.side}>

@@ -1,4 +1,4 @@
-import { OrbitControls, PerspectiveCamera, View } from '@react-three/drei';
+import { PerspectiveCamera, View } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type * as THREE from 'three';
@@ -83,22 +83,6 @@ function StudioLights() {
   );
 }
 
-function WorldControls({ reducedMotion }: { reducedMotion: boolean }) {
-  const invalidate = useThree((s) => s.invalidate);
-  return (
-    <OrbitControls
-      onChange={() => invalidate()}
-      target={CAMERAS.world.target}
-      enablePan={false}
-      minDistance={1.6}
-      maxDistance={6}
-      minPolarAngle={0.6}
-      maxPolarAngle={1.6}
-      enableDamping={!reducedMotion}
-    />
-  );
-}
-
 /**
  * WebGL ignores CSS border-radius, so round views erase their own corners: a
  * camera-facing ring drawn last that writes fully transparent pixels.
@@ -128,7 +112,7 @@ const direction = new Vector3();
 export interface MuseViewProps {
   framing: Framing;
   className?: string;
-  /** Extra scene content, e.g. a world environment. */
+  /** Extra scene content, e.g. a world environment and its camera controls. */
   children?: ReactNode;
   interactive?: boolean;
   /** Clip the render to a circle inscribed in the view, for round avatars. */
@@ -153,7 +137,6 @@ export function MuseView({ framing, className, children, interactive = true, mas
       <FramedCamera framing={framing} />
       {/* World rooms bring their own lights; thumbnails share the simple studio rig. */}
       {framing !== 'world' && <StudioLights />}
-      {framing === 'world' && <WorldControls reducedMotion={reducedMotion} />}
       <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} />
       {children}
       {mask === 'circle' && <CircleMask />}
