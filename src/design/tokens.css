@@ -1,43 +1,59 @@
-/* ORCA design tokens. Override these to re-skin the whole app. */
+/* ORCA design tokens. A pastel dreamscape: override these to re-skin the whole app. */
 :root {
   color-scheme: light;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Nunito', ui-rounded, 'SF Pro Rounded', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Fredoka', ui-rounded, 'SF Pro Rounded', 'Nunito', ui-sans-serif, system-ui, sans-serif;
 
-  --bg: #f7f4f8;
+  /* Pastel palette */
+  --lilac: #e8defd;
+  --pink: #ff8fc4;
+  --pink-soft: #ffe0ef;
+  --mint-soft: #d6f6e8;
+  --butter-soft: #fff1bd;
+  --sky-soft: #d8ecff;
+  --lilac-soft: #efe4ff;
+
+  --sky: linear-gradient(180deg, #d8ecff 0%, #e8defd 38%, #ffe0ef 72%, #fff1d6 100%);
+  --bg: #e8defd;
   --surface: #ffffff;
-  --surface-2: #f1ebf3;
-  --border: #e3d9e6;
-  --text: #22152a;
-  --text-muted: #6d5d74;
-  --accent: #6b2a7a;
-  --accent-strong: #4f1a5c;
-  --accent-soft: #efe2f3;
+  --surface-2: #f6f0ff;
+  --glass: rgba(255, 255, 255, 0.78);
+  --border: #e0d0fa;
+  --card-edge: #ffffff;
+  --text: #2c2050;
+  --text-muted: #5e5088;
+  --accent: #7a45d6;
+  --accent-strong: #5b2bb0;
+  --accent-soft: #efe4ff;
+  --accent-2: #b8338f;
   --on-accent: #ffffff;
-  --danger: #a3213f;
-  --success: #2f7d5b;
-  --focus: #9b4dca;
+  --danger: #b3153f;
+  --success: #1f7a53;
+  --focus: #5b2bb0;
+  --glow: rgba(150, 100, 230, 0.24);
 
-  /* Muse identity: black, burgundy, plum, purple. */
-  --muse-night: #120914;
-  --muse-ink: #1d0f20;
-  --muse-burgundy: #6d1a30;
-  --muse-plum: #5b2152;
-  --muse-purple: #8a4bd0;
-  --muse-gold: #e7bd68;
-  --muse-glow: #d9a7ff;
-  --muse-text: #f6ecf8;
-  --muse-muted: #bda6c6;
-  --muse-glass: rgba(37, 16, 42, 0.72);
-  --muse-line: rgba(217, 167, 255, 0.18);
+  /* The twin's world stays a dreamy night so she pops against it. */
+  --muse-night: #150d2e;
+  --muse-ink: #231446;
+  --muse-burgundy: #8a2a6a;
+  --muse-plum: #5a2a8a;
+  --muse-purple: #9a6bf0;
+  --muse-gold: #ffd86b;
+  --muse-glow: #f0b8ff;
+  --muse-text: #fbf3ff;
+  --muse-muted: #c9b6e0;
+  --muse-glass: rgba(35, 20, 70, 0.74);
+  --muse-line: rgba(240, 184, 255, 0.22);
 
-  --radius-sm: 8px;
-  --radius: 14px;
-  --radius-lg: 22px;
-  --shadow: 0 1px 2px rgba(34, 21, 42, 0.06), 0 8px 24px rgba(34, 21, 42, 0.08);
-  --shadow-lg: 0 18px 50px rgba(18, 9, 20, 0.35);
-  --sidebar-w: 232px;
+  --radius-sm: 14px;
+  --radius: 24px;
+  --radius-lg: 32px;
+  --shadow: 0 0 0 2px var(--card-edge), 0 10px 28px var(--glow);
+  --shadow-lg: 0 18px 50px rgba(21, 13, 46, 0.4);
+  --sidebar-w: 240px;
   --gutter: clamp(16px, 3vw, 32px);
+  --sparkle-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg transform='translate(40 50) scale(0.9)' fill='%23ffffff'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(210 120) scale(0.6)' fill='%23ff9fd0'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(330 260) scale(0.7)' fill='%23ffd86b'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(120 300) scale(0.55)' fill='%23b79bff'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Ccircle cx='270' cy='40' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='60' cy='190' r='2' fill='%23ffb8dc'/%3E%3Ccircle cx='350' cy='150' r='1.8' fill='%23fff'/%3E%3Ccircle cx='190' cy='230' r='2.2' fill='%23c9b3ff'/%3E%3C/svg%3E");
+  --sparkle-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='340' viewBox='0 0 340 340'%3E%3Cg transform='translate(90 110) scale(0.5)' fill='%23ffffff'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(300 60) scale(0.45)' fill='%23ffd86b'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(250 280) scale(0.8)' fill='%23ff9fd0'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Cg transform='translate(30 330) scale(0.6)' fill='%23fff'%3E%3Cpolygon points='0,-10 2.5,-2.5 10,0 2.5,2.5 0,10 -2.5,2.5 -10,0 -2.5,-2.5'/%3E%3C/g%3E%3Ccircle cx='170' cy='40' r='2' fill='%23b79bff'/%3E%3Ccircle cx='340' cy='200' r='2.4' fill='%23fff'/%3E%3Ccircle cx='140' cy='200' r='1.6' fill='%23ffd86b'/%3E%3C/svg%3E");
 
   /*
    * Layering contract. The shared avatar canvas draws wherever a Muse view is,
@@ -53,6 +69,7 @@
   --z-toast: 120;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @media (max-width: 768px) {
@@ -61,38 +78,60 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme='light']) { 
     color-scheme: dark;
-    --bg: #141016;
-    --surface: #1d1720;
-    --surface-2: #261e2a;
-    --border: #35293a;
-    --text: #f3ecf5;
-    --text-muted: #ad9db4;
-    --accent: #c08ad6;
-    --accent-strong: #d9a7ff;
-    --accent-soft: #2f2036;
-    --on-accent: #1a0d1d;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.3);
-  }
+    --sky: linear-gradient(180deg, #150d2e 0%, #2a1650 55%, #3d1d5e 100%);
+    --bg: #1c1140;
+    --surface: #271a52;
+    --surface-2: #31216a;
+    --glass: rgba(39, 26, 82, 0.8);
+    --border: #46338a;
+    --card-edge: #3a2a78;
+    --text: #f6efff;
+    --text-muted: #c5b5e6;
+    --accent: #c8a4ff;
+    --accent-strong: #e0c8ff;
+    --accent-soft: #3a2a78;
+    --accent-2: #ff9fd0;
+    --on-accent: #1c0f3f;
+    --focus: #ffd86b;
+    --glow: rgba(0, 0, 0, 0.35);
+    --pink-soft: #4a2559;
+    --mint-soft: #1f4a4a;
+    --butter-soft: #4d4430;
+    --sky-soft: #25386a;
+    --lilac-soft: #3a2a78;
+   }
 }
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #141016;
-  --surface: #1d1720;
-  --surface-2: #261e2a;
-  --border: #35293a;
-  --text: #f3ecf5;
-  --text-muted: #ad9db4;
-  --accent: #c08ad6;
-  --accent-strong: #d9a7ff;
-  --accent-soft: #2f2036;
-  --on-accent: #1a0d1d;
-}
+:root[data-theme='dark'] { 
+    color-scheme: dark;
+    --sky: linear-gradient(180deg, #150d2e 0%, #2a1650 55%, #3d1d5e 100%);
+    --bg: #1c1140;
+    --surface: #271a52;
+    --surface-2: #31216a;
+    --glass: rgba(39, 26, 82, 0.8);
+    --border: #46338a;
+    --card-edge: #3a2a78;
+    --text: #f6efff;
+    --text-muted: #c5b5e6;
+    --accent: #c8a4ff;
+    --accent-strong: #e0c8ff;
+    --accent-soft: #3a2a78;
+    --accent-2: #ff9fd0;
+    --on-accent: #1c0f3f;
+    --focus: #ffd86b;
+    --glow: rgba(0, 0, 0, 0.35);
+    --pink-soft: #4a2559;
+    --mint-soft: #1f4a4a;
+    --butter-soft: #4d4430;
+    --sky-soft: #25386a;
+    --lilac-soft: #3a2a78;
+   }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -101,15 +140,29 @@
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--sky) fixed, var(--bg);
   color: var(--text);
-  font: 15px/1.55 var(--font-sans);
+  font: 16px/1.55 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3 { line-height: 1.2; margin: 0; }
+
+/* A slow drift of stars behind everything. Decorative only. */
+body::before, body::after {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+}
+body::before { background: var(--sparkle-a) 0 0 / 400px 400px; animation: drift-a 160s linear infinite; }
+body::after { background: var(--sparkle-b) 0 0 / 340px 340px; animation: drift-b 110s linear infinite, twinkle 6s ease-in-out infinite alternate; }
+@keyframes drift-a { to { background-position: 400px 400px; } }
+@keyframes drift-b { to { background-position: -340px 340px; } }
+@keyframes twinkle { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after { animation: none; }
+}
+
+h1, h2, h3 { line-height: 1.2; margin: 0; font-family: var(--font-display); font-weight: 600; }
 button, input, textarea, select { font: inherit; color: inherit; }
-a { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: var(--accent-strong); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .visually-hidden {
   position: absolute !important; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
