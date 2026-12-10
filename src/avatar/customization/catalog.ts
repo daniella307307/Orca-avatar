@@ -81,6 +81,11 @@ export const OUTFIT_COLORS: readonly Swatch[] = [
   { id: 'black', name: 'Noir', hex: '#17111a' },
   { id: 'purple', name: 'Amethyst', hex: '#6f3aa0' },
   { id: 'wine', name: 'Wine', hex: '#4a0f22' },
+  { id: 'blush-pink', name: 'Blush pink', hex: '#f4a6c0' },
+  { id: 'lavender', name: 'Lavender', hex: '#c3a8f0' },
+  { id: 'baby-blue', name: 'Baby blue', hex: '#a8d2f5' },
+  { id: 'peach', name: 'Peach', hex: '#ffc4a3' },
+  { id: 'cream', name: 'Cream', hex: '#fff1d6' },
 ];
 
 export const HAIR_COLORS: readonly Swatch[] = [
@@ -88,6 +93,11 @@ export const HAIR_COLORS: readonly Swatch[] = [
   { id: 'raven', name: 'Raven', hex: '#0d0a0d' },
   { id: 'black-plum', name: 'Black plum', hex: '#2d1029' },
   { id: 'black-cherry', name: 'Black cherry', hex: '#3b0f1b' },
+  { id: 'pastel-pink', name: 'Pastel pink', hex: '#f5a9c8' },
+  { id: 'lilac', name: 'Lilac', hex: '#bfa2e8' },
+  { id: 'honey-blonde', name: 'Honey blonde', hex: '#e2b66a' },
+  { id: 'platinum', name: 'Platinum', hex: '#eee6e8' },
+  { id: 'hair-baby-blue', name: 'Baby blue', hex: '#9fd0f2' },
 ];
 
 export const SKIN_TONES: readonly Swatch[] = [
