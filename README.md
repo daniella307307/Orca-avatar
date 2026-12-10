@@ -8,12 +8,12 @@ The app is a pastel dreamscape with five little places:
 - **Diary** (`/diary`) is for short entries with stickers. They stay on this device and never reach the activity history.
 - **Dreams** (`/dreams`) is for wishes and goals. Ticking one off makes your twin celebrate.
 - **Inbox** (`/inbox`) holds little notes from ORCA.
-- **Your twin's world** (`/muse`) is her 3D room.
+- **Your twin's world** (`/muse`) is her 3D pastel atelier, with a fashion runway.
 
 Muse has two faces:
 
 - **A floating companion** in the corner of every page. She greets you, explores when you change areas, works while you type, reads while you open a diary entry, waits while something loads, perks up for inbox notes and celebrates when a dream comes true. She steps aside whenever a dialog opens.
-- **Her own world** at `/muse`. It's an interactive 3D room with a mirror, a wardrobe, clickable props, an activity timeline and milestones that unlock new looks.
+- **Her own world** at `/muse`. It's a pastel fashion atelier with a runway, full-length mirrors, a vanity, a wardrobe wall and clickable props. Camera buttons (front, three-quarter, side, back, face, shoes) and drag, pinch or arrow keys let you inspect her, and the Runway button sends her down the catwalk. An activity timeline and milestones unlock new looks. Three other rooms (lilac studio, moonlit loft and a twilight terrace) are one tap away.
 
 She is an anime-style VRM character. The current model is a stand-in: a VRoid Project sample that allows commercial use, modification and redistribution without credit. To use your own, export a `.vrm` from VRoid Studio and follow [Swap the character](docs/CUSTOMIZING.md#swap-the-character).
 

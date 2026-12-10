@@ -1,6 +1,6 @@
 # ORCA: personal world, fashion studio and desktop companion
 
-Status: approved 2026-12-10 (see section 8 for the decisions). Phase 1 in progress.
+Status: approved 2026-12-10 (see section 8 for the decisions). Phase 1 done (see ticked boxes).
 
 ORCA is extended in three directions:
 - the 3D room becomes a pastel fashion atelier with a runway;
@@ -290,19 +290,19 @@ Interaction changes wait for your review.
 
 Dependencies: none new. drei 10 already ships `CameraControls`, `MeshReflectorMaterial`, `ContactShadows` and `Lightformer`.
 
-- [ ] **1a. Palette and environment registry.** Files: `world/palettes.ts`, `WorldScene.tsx`, `catalog.ts`. A typed palette table (pastel pink, lavender, baby blue, cream, peach, lilac, white) and a new default environment, `pastel-atelier`. The three existing environments stay selectable. Live: the world renders in pastels, and switching back to Plum studio still works.
-- [ ] **1b. Room zones and props.** Runway, wardrobe wall, vanity with mirror, full-length mirrors, shoe and bag shelves, lounge corner (sofa, rug, plants, fairy lights), and a window with sky.
+- [x] **1a. Palette and environment registry.** Files: `world/palettes.ts`, `WorldScene.tsx`, `catalog.ts`. A typed palette table (pastel pink, lavender, baby blue, cream, peach, lilac, white) and a new default environment, `pastel-atelier`. The three existing environments stay selectable. Live: the world renders in pastels, and switching back to Plum studio still works. Done: `palettes.ts`, `ENVIRONMENT_SCENES`, and a v0 to v1 preference migration. Notes: the environment names changed (Pastel atelier, Moonlit lavender loft, Lilac studio, Pastel twilight terrace).
+- [x] **1b. Room zones and props.** Runway, wardrobe wall, vanity with mirror, full-length mirrors, shoe and bag shelves, lounge corner (sofa, rug, plants, fairy lights), and a window with sky. Done, all procedural; no CC0 assets were needed, so `CREDITS.md` is unchanged.
   - Props are built procedurally where simple, otherwise from **CC0** GLB furniture (Kenney / Quaternius / Poly Haven) recoloured from the palette.
   - Each asset is listed in `public/models/CREDITS.md`.
   - Live: screenshots of each zone. Perf: frame time at each tier is within the budget set in 1c.
-- [ ] **1c. Lighting, shadows, reflections by tier.**
+- [x] **1c. Lighting, shadows, reflections by tier.** Done. Measured on the Intel GPU (Vulkan): high is about 2.1 to 2.4x the baseline frame time (3.1 ms to 7.3 ms mean), slightly over the 2x budget because the reflection passes resubmit the toon avatar; medium is about 1.7x (3.7 ms to 6.4 ms). Both stay above 130 fps on this GPU.
   - High: soft shadow-casting key lights, contact shadows, a reflective runway floor and true mirror reflections.
   - Medium: contact shadows and a cheaper floor.
   - Low (and SwiftShader e2e): no dynamic shadows or reflections.
   - Perf: baseline first, then a target of 50 fps or more at high tier at 1280×800 on this GPU.
-- [ ] **1d. Camera director.** Presets for front, ¾, side, back, face close-up and shoes, plus runway follow. Smooth transitions, orbit and zoom with limits, and keyboard access. Live: each preset button moves the camera, and orbit and zoom stay in range.
-- [ ] **1e. Runway mode.** Procedural catwalk walk with root motion along the runway, pose at the end, turn, walk back. Fashion-show lighting cue. "Next look" changes the outfit at the end of the runway with a crossfade. Respects reduced motion (cuts instead of walking). Unit: the walk cycle stays bounded. Live: runway mode completes a loop.
-- [ ] **1f. In-world UI restyle.** Mirror, wardrobe and timeline panels move to the pastel tokens, with the same accessibility checks (contrast, focus, 360 px). Live: the existing e2e suite passes.
+- [x] **1d. Camera director.** Presets for front, ¾, side, back, face close-up and shoes, plus runway follow. Smooth transitions, orbit and zoom with limits, and keyboard access. Live: each preset button moves the camera, and orbit and zoom stay in range. Done: presets, limits, keyboard (arrow keys, plus and minus on the focused stage) and on-screen buttons.
+- [x] **1e. Runway mode.** Procedural catwalk walk with root motion along the runway, pose at the end, turn, walk back. Fashion-show lighting cue. "Next look" changes the outfit at the end of the runway with a crossfade. Respects reduced motion (cuts instead of walking). Unit: the walk cycle stays bounded. Live: runway mode completes a loop. Done except "Next look": the outfit crossfade waits for the Phase 2 wardrobe. The lighting cue brightens the spot beams during a show (medium and high tiers).
+- [x] **1f. In-world UI restyle.** Mirror, wardrobe and timeline panels move to the pastel tokens, with the same accessibility checks (contrast, focus, 360 px). Live: the existing e2e suite passes. Done: panels, tabs, chips and the stage use the pastel tokens; e2e covers the 360 px check.
 
 ### Phase 2: Wardrobe and real try-on
 

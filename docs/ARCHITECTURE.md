@@ -33,6 +33,16 @@
 - Round views use `CircleMask`, a camera-facing ring that writes transparent pixels, because WebGL ignores CSS `border-radius`.
 - `FloatingMuse` unmounts its view while any overlay is open (`useOverlayLayer`), so the canvas can never draw over a dialog.
 
+## The world (`src/avatar/world`)
+
+- **Palettes and rooms.** `palettes.ts` has one typed `Palette` per environment. `environments.tsx` maps each environment id to `{ palette, Scene, standY }` (`ENVIRONMENT_SCENES`). Adding a room means adding a palette, a scene and a registry row. The default is `pastel-atelier`; `preferences.ts` migrates version 0 saves into it once.
+- **The atelier** (`scene/`) is composed from small procedural pieces: `Room` (shell, sky), `Runway`, `Furniture`, `Decor`, `Mirror`, `Rig` (spot truss), `Lighting`. Geometry is cached (`three/geometry.ts`) and compound props are merged (`merged.ts`) to keep draw calls low.
+- **Quality tiers** (`three/capabilities.ts`) add `shadows` and `reflections`. High: soft shadows from the key spot and planar mirror reflections. Medium: baked contact shadows and a cheaper floor reflection. Low and SwiftShader: neither. `?shadows=` and `?reflections=` override a tier for profiling.
+- **Reflections** (`scene/Reflection.tsx`) are a throttled planar pass. Decor wrapped in `ReflectCull` is hidden during the pass, matrix updates are paused, and the VRM's toon materials are swapped for unlit stand-ins (`three/reflectionLod.ts`). Floating and mini views never render the atelier.
+- **Camera.** `camera.ts` holds the presets, limits and a zustand store; `CameraDirector` drives drei `CameraControls` bound to the stage element, and `StageControls` is the on-screen toolbar. Reduced motion turns glides into cuts.
+- **Runway show.** `runway.ts` is a pure state machine: `planShow` builds phase durations from a path, and `showAt(plan, elapsed)` returns position, heading and gait. `walkPose` in `three/poses.ts` is the bounded catwalk gait. `runwayShow.ts` holds the store and a sampler that `MuseVrm` reads each frame, so no React render happens per frame. With reduced motion the show cuts between her mark and the end of the runway.
+- Tone mapping is `NeutralToneMapping` canvas-wide, because ACES greys out pastels.
+
 ## The character
 
 `MuseVrm` (`three/vrm/`) loads the VRM named in `customization/character.ts`:
