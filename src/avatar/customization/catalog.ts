@@ -56,10 +56,15 @@ export const POSES = items([
   { id: 'playful', name: 'Playful', unlock: 'first-hello' },
 ] as const);
 
+/**
+ * Ids are persisted, so they never change. Display names follow the pastel
+ * re-skin: `midnight-loft` is now the moonlit lavender loft, and so on.
+ */
 export const ENVIRONMENTS = items([
-  { id: 'midnight-loft', name: 'Midnight loft' },
-  { id: 'plum-studio', name: 'Plum studio' },
-  { id: 'celestial-terrace', name: 'Celestial terrace', unlock: 'world-traveler' },
+  { id: 'pastel-atelier', name: 'Pastel atelier' },
+  { id: 'midnight-loft', name: 'Moonlit lavender loft' },
+  { id: 'plum-studio', name: 'Lilac studio' },
+  { id: 'celestial-terrace', name: 'Pastel twilight terrace', unlock: 'world-traveler' },
 ] as const);
 
 export type HairStyleId = (typeof HAIRSTYLES)[number]['id'];
@@ -116,7 +121,7 @@ export const DEFAULT_LOOK: AvatarLook = {
   accessory: 'none',
   skinTone: '#5a3624',
   pose: 'confident',
-  environment: 'midnight-loft',
+  environment: 'pastel-atelier',
 };
 
 const pick = <Id extends string>(list: readonly CatalogItem<Id>[], value: unknown, fallback: Id): Id =>

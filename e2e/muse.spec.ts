@@ -77,7 +77,7 @@ test('wardrobe choices persist across reloads', async ({ page }) => {
 test('locked items stay locked until their milestone', async ({ page }) => {
   await page.goto('/muse');
   await expect(page.getByRole('group', { name: 'Jewelry' }).getByRole('button', { name: /Gold hoops/ })).toBeDisabled();
-  await expect(page.getByRole('group', { name: 'Environment' }).getByRole('button', { name: 'Celestial terrace' })).toBeEnabled();
+  await expect(page.getByRole('group', { name: 'Environment' }).getByRole('button', { name: 'Pastel twilight terrace' })).toBeEnabled();
 });
 
 test('the world still works without WebGL', async ({ browser }) => {

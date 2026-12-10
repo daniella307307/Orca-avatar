@@ -18,6 +18,8 @@ export interface MuseVrmProps {
   reducedMotion: boolean;
   sparkles?: boolean;
   onSelect?: () => void;
+  /** Height of the floor she stands on (a raised runway, say). */
+  standY?: number;
 }
 
 const ZERO = [0, 0, 0] as const;
@@ -66,7 +68,7 @@ function useVrm(url: string): VRM | null {
  * render loop, so state changes never re-render React. The pose library is
  * authored once and retargeted onto whichever VRM `CHARACTER` points at.
  */
-export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect }: MuseVrmProps) {
+export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0 }: MuseVrmProps) {
   const vrm = useVrm(CHARACTER.modelUrl);
   const m = usePropMaterials(look.outfitColor);
   const invalidate = useThree((s) => s.invalidate);
@@ -140,7 +142,7 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
   };
 
   return (
-    <group>
+    <group position={[0, standY, 0]}>
       <group ref={root} onClick={handleClick} onPointerOver={hover(true)} onPointerOut={hover(false)}>
         {vrm && (
           <>

@@ -1,8 +1,8 @@
-import { Environment, Lightformer, OrbitControls, PerspectiveCamera, View } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera, View } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type * as THREE from 'three';
-import { MeshBasicMaterial, NoBlending, PerspectiveCamera as PerspectiveCameraImpl, Vector3 } from 'three';
+import { MeshBasicMaterial, NeutralToneMapping, NoBlending, PerspectiveCamera as PerspectiveCameraImpl, Vector3 } from 'three';
 import { activityBus } from '../../activity/bus';
 import { useMusePreferences } from '../customization/preferences';
 import { detectQuality, usePageVisible, usePrefersReducedMotion, type QualitySettings } from './capabilities';
@@ -31,7 +31,8 @@ export default function MuseCanvas() {
       frameloop={frameloop}
       eventSource={eventSource}
       eventPrefix="client"
-      gl={{ antialias: quality.tier !== 'low', alpha: true, powerPreference: 'high-performance' }}
+      // Neutral tone mapping keeps pastels pastel; ACES greys them out.
+      gl={{ antialias: quality.tier !== 'low', alpha: true, powerPreference: 'high-performance', toneMapping: NeutralToneMapping }}
       onCreated={({ gl }) => {
         // Dev-only handle for profiling draw calls: window.__orcaRenderer.info
         if (import.meta.env.DEV) (window as unknown as { __orcaRenderer: unknown }).__orcaRenderer = gl;
@@ -60,7 +61,7 @@ export type Framing = 'portrait' | 'full' | 'world';
 const CAMERAS: Record<Framing, { position: [number, number, number]; target: [number, number, number]; fov: number }> = {
   portrait: { position: [0, 1.66, 1.0], target: [0, 1.62, 0], fov: 26 },
   full: { position: [0, 0.98, 3.75], target: [0, 0.9, 0], fov: 28 },
-  world: { position: [0.6, 1.35, 4.2], target: [0, 0.95, 0], fov: 38 },
+  world: { position: [0.4, 1.5, 6.6], target: [0, 1.0, 0], fov: 34 },
 };
 
 function FramedCamera({ framing }: { framing: Framing }) {
@@ -70,20 +71,13 @@ function FramedCamera({ framing }: { framing: Framing }) {
   return <PerspectiveCamera ref={camera} makeDefault position={position} fov={fov} near={0.05} far={60} />;
 }
 
-function StudioLights({ environment }: { environment: boolean }) {
+function StudioLights() {
   return (
     <>
-      <hemisphereLight args={['#f6dcff', '#2a0f2a', 0.7]} />
-      <directionalLight position={[2.5, 4, 3]} intensity={2.1} color="#ffe6d6" />
-      <directionalLight position={[-3, 2.5, -2.5]} intensity={2.6} color="#b06cff" />
+      <hemisphereLight args={['#fff0fb', '#cdb8e8', 0.9]} />
+      <directionalLight position={[2.5, 4, 3]} intensity={2.1} color="#fff0e6" />
+      <directionalLight position={[-3, 2.5, -2.5]} intensity={2.2} color="#c9a8ff" />
       <pointLight position={[0, 1.6, 1.4]} intensity={0.6} color="#ffd1e8" distance={4} />
-      {environment && (
-        <Environment resolution={64} frames={1}>
-          <Lightformer form="rect" intensity={2} color="#ffe3f0" position={[0, 3, 2]} scale={[4, 2, 1]} />
-          <Lightformer form="ring" intensity={3} color="#a254ff" position={[-3, 1, -2]} scale={2} />
-          <Lightformer form="rect" intensity={1} color="#6d1a30" position={[3, 0, 0]} scale={[2, 4, 1]} />
-        </Environment>
-      )}
     </>
   );
 }
@@ -138,13 +132,15 @@ export interface MuseViewProps {
   interactive?: boolean;
   /** Clip the render to a circle inscribed in the view, for round avatars. */
   mask?: 'circle';
+  /** Height of the surface she stands on. World rooms with a raised stage set this. */
+  standY?: number;
 }
 
 /**
  * A DOM box that shows Muse. Mount as many as you like: they all share the
  * canvas above, the cached geometry and the same engine state.
  */
-export function MuseView({ framing, className, children, interactive = true, mask }: MuseViewProps) {
+export function MuseView({ framing, className, children, interactive = true, mask, standY = 0 }: MuseViewProps) {
   const register = useViewRegistry((s) => s.register);
   const look = useMusePreferences((s) => s.look);
   const reducedMotion = usePrefersReducedMotion();
@@ -154,9 +150,10 @@ export function MuseView({ framing, className, children, interactive = true, mas
   return (
     <View className={className} style={{ width: '100%', height: '100%' }}>
       <FramedCamera framing={framing} />
-      <StudioLights environment={framing === 'world' && quality.environmentLighting} />
+      {/* World rooms bring their own lights; thumbnails share the simple studio rig. */}
+      {framing !== 'world' && <StudioLights />}
       {framing === 'world' && <WorldControls reducedMotion={reducedMotion} />}
-      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} />
+      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} />
       {children}
       {mask === 'circle' && <CircleMask />}
     </View>

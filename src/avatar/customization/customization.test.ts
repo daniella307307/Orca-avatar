@@ -1,5 +1,5 @@
-import { reachedAchievements, type MilestoneStats } from './achievements';
-import { DEFAULT_LOOK, parseLook } from './catalog';
+import { ENVIRONMENT_COUNT, reachedAchievements, type MilestoneStats } from './achievements';
+import { DEFAULT_LOOK, ENVIRONMENTS, parseLook } from './catalog';
 
 const none: MilestoneStats = { modulesVisited: [], daysActive: [], interactions: [], lookChanges: 0, environmentsVisited: [] };
 
@@ -30,5 +30,12 @@ describe('achievements', () => {
       interactions: ['orb', 'avatar'],
     });
     expect([...reached].sort()).toEqual(['explorer', 'first-hello', 'stargazer', 'world-traveler']);
+  });
+
+  it('asks collectors to visit every environment', () => {
+    expect(ENVIRONMENT_COUNT).toBe(ENVIRONMENTS.length);
+    const all = ENVIRONMENTS.map((e) => e.id);
+    expect(reachedAchievements({ ...none, environmentsVisited: all }).has('collector')).toBe(true);
+    expect(reachedAchievements({ ...none, environmentsVisited: all.slice(1) }).has('collector')).toBe(false);
   });
 });

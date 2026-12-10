@@ -10,6 +10,7 @@ import { ActivityPanel } from './ActivityPanel';
 import { MilestonesPanel } from './MilestonesPanel';
 import s from './MuseWorld.module.css';
 import { WardrobePanel } from './Wardrobe';
+import { ENVIRONMENT_SCENES } from './environments';
 import { WorldScene } from './WorldScene';
 
 type Tab = 'wardrobe' | 'activity' | 'milestones';
@@ -40,7 +41,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
       <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`}>
         <div className={s.stageView}>
           {hasWebGL() ? (
-            <MuseView framing="world">
+            <MuseView framing="world" standY={ENVIRONMENT_SCENES[environment].standY}>
               <WorldScene environment={environment} onOpenWardrobe={() => setTab('wardrobe')} />
             </MuseView>
           ) : (

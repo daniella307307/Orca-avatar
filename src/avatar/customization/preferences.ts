@@ -20,6 +20,19 @@ interface MuseActions {
   setFloating(mode: FloatingMode): void;
 }
 
+/** v0 → v1: the pastel atelier replaced the dark rooms, so existing users land in it once. */
+export function migratePreferences(persisted: unknown, version: number): unknown {
+  if (version >= 1 || typeof persisted !== 'object' || persisted === null) return persisted;
+  const p = persisted as Partial<MusePreferences>;
+  const look = typeof p.look === 'object' && p.look !== null ? p.look : {};
+  const visited = Array.isArray(p.environmentsVisited) ? p.environmentsVisited : [];
+  return {
+    ...p,
+    look: { ...look, environment: DEFAULT_LOOK.environment },
+    environmentsVisited: [...new Set([...visited, DEFAULT_LOOK.environment])],
+  };
+}
+
 const DEFAULTS: MusePreferences = {
   look: DEFAULT_LOOK,
   dock: 'right',
@@ -52,6 +65,8 @@ export const useMusePreferences = create<MusePreferences & MuseActions>()(
     }),
     {
       name: 'orca.muse.v1',
+      version: 1,
+      migrate: migratePreferences,
       storage: jsonStorage,
       partialize: ({ look, dock, floating, lookChanges, environmentsVisited }) => ({
         look,
