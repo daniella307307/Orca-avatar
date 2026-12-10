@@ -29,7 +29,8 @@ export interface PoseFrame {
 }
 
 /*
- * Conventions: the figure faces +Z with Y up. Left limbs sit on +X.
+ * Conventions: she faces +Z with Y up. Left limbs sit on +X. Arms are
+ * authored hanging down; vrm/retarget.ts maps them onto a T-pose rig.
  * shoulder z+ raises the left arm sideways, x- swings an arm forward.
  * knee x+ bends the shin back, hip x- lifts the thigh forward.
  * head x+ nods down, y+ turns to her left.

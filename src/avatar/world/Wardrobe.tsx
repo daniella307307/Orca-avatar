@@ -3,6 +3,7 @@ import {
   type AvatarLook, type CatalogItem, type Swatch,
 } from '../customization/catalog';
 import { ACHIEVEMENTS } from '../customization/achievements';
+import { CHARACTER } from '../customization/character';
 import { useMusePreferences } from '../customization/preferences';
 import { useMilestones } from '../customization/useMilestones';
 import s from './MuseWorld.module.css';
@@ -54,11 +55,11 @@ export function WardrobePanel() {
 
   return (
     <div className={s.scroll}>
-      <Choice title="Outfit" items={OUTFITS} value={look.outfit} onPick={set('outfit')} />
+      {CHARACTER.swappable.outfit && <Choice title="Outfit" items={OUTFITS} value={look.outfit} onPick={set('outfit')} />}
       <Swatches title="Outfit colour" swatches={OUTFIT_COLORS} value={look.outfitColor} onPick={set('outfitColor')} />
-      <Choice title="Hair" items={HAIRSTYLES} value={look.hair} onPick={set('hair')} />
+      {CHARACTER.swappable.hair && <Choice title="Hair" items={HAIRSTYLES} value={look.hair} onPick={set('hair')} />}
       <Swatches title="Hair colour" swatches={HAIR_COLORS} value={look.hairColor} onPick={set('hairColor')} />
-      <Choice title="Shoes" items={SHOES} value={look.shoes} onPick={set('shoes')} />
+      {CHARACTER.swappable.shoes && <Choice title="Shoes" items={SHOES} value={look.shoes} onPick={set('shoes')} />}
       <div className={s.section} role="group" aria-label="Jewelry">
         <div className={s.sectionTitle}>Jewelry</div>
         <div className={s.chips}>

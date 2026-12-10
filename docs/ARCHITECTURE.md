@@ -28,20 +28,21 @@
 ## Rendering
 
 - `MuseCanvasHost` mounts one `<Canvas>`, fixed to the viewport, with `pointer-events: none` and `z-index: 45` (`--z-muse-canvas`). That places it above floating chrome and below drawers (100) and modals (110).
-- `MuseView` is a DOM box that drei's `<View>` scissors into the shared canvas. Each view has its own camera, lights and scene, plus a `MuseFigure` that reads the shared engine.
+- `MuseView` is a DOM box that drei's `<View>` scissors into the shared canvas. Each view has its own camera, lights and scene, plus a `MuseVrm` that reads the shared engine.
 - Views register as `hero` (the world) or `mini` (companion, mirror). Hero views get the full frame rate. Mini-only pages render on demand at `idleFps`.
 - Round views use `CircleMask`, a camera-facing ring that writes transparent pixels, because WebGL ignores CSS `border-radius`.
 - `FloatingMuse` unmounts its view while any overlay is open (`useOverlayLayer`), so the canvas can never draw over a dialog.
 
-## The figure
+## The character
 
-`MuseFigure` builds Muse from lathe-turned body segments on a 17-joint hierarchy (`proportions.ts` is the single source of truth for her body plan):
+`MuseVrm` (`three/vrm/`) loads the VRM named in `customization/character.ts`:
 
-- Outfits declare which segments they cover (`COVERAGE` in `Wardrobe.tsx`) and add garment meshes in named slots: hips, chest, knee and ankle.
-- Poses (`poses.ts`) are pure functions from `(state, stance, time)` to joint rotations, an expression, a prop and a sparkle flag. The figure eases toward each target frame, which crossfades every transition.
-- Materials are rebuilt only when a colour changes, and disposed afterwards.
-
-To ship an authored character, replace `MuseFigure` with a component that loads a GLB or VRM, maps the same 17 joints (or plays clips named after the nine states), and reads `useAvatarEngine.getState()` in `useFrame`. Nothing else changes.
+- The model downloads once. Each view parses its own instance, because a scene object can have only one parent, and disposes it on unmount.
+- Poses (`poses.ts`) are pure functions from `(state, stance, time)` to 17 joint rotations, an expression, a prop and a sparkle flag. They are authored with arms hanging down. `retarget.ts` maps them onto the VRM's T-pose humanoid rig, and a test checks that every arm segment keeps its authored direction. She eases toward each target frame, which crossfades every transition.
+- Expressions map to VRM presets (`relaxed`, `happy`, `surprised`, `aa`, `blink`), and gaze drives the VRM look-at. Spring bones move her hair.
+- `tint.ts` recolours skin, hair, outfit and shoes by VRoid material names, relative to each texture's average colour, so shading and detail survive. It always starts from the original colours.
+- Jewelry, accessories and held props are mounted on bones (`accessories.tsx`). Their anchors are fitted to the stand-in's measured bones.
+- `CHARACTER.swappable` hides wardrobe sections the model can't change. The stand-in has one outfit, one hairstyle and one pair of shoes, so only colours, jewelry, accessories, poses and rooms apply.
 
 ## Persistence
 

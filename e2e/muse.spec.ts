@@ -36,16 +36,16 @@ test('real activity drives her state', async ({ page }) => {
 
 test('wardrobe choices persist across reloads', async ({ page }) => {
   await page.goto('/muse');
-  await page.getByRole('group', { name: 'Outfit' }).getByRole('button', { name: 'Wide-leg jumpsuit' }).click();
-  await page.getByRole('group', { name: 'Hair' }).getByRole('button', { name: 'High ponytail' }).click();
+  await page.getByRole('group', { name: 'Outfit colour' }).getByRole('button', { name: 'Plum' }).click();
+  await page.getByRole('group', { name: 'Skin tone' }).getByRole('button', { name: 'Cocoa' }).click();
   await page.reload();
-  await expect(page.getByRole('group', { name: 'Outfit' }).getByRole('button', { name: 'Wide-leg jumpsuit' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('group', { name: 'Hair' }).getByRole('button', { name: 'High ponytail' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Outfit colour' }).getByRole('button', { name: 'Plum' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Skin tone' }).getByRole('button', { name: 'Cocoa' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('locked items stay locked until their milestone', async ({ page }) => {
   await page.goto('/muse');
-  await expect(page.getByRole('group', { name: 'Outfit' }).getByRole('button', { name: /Scorpio gown/ })).toBeDisabled();
+  await expect(page.getByRole('group', { name: 'Jewelry' }).getByRole('button', { name: /Gold hoops/ })).toBeDisabled();
   await expect(page.getByRole('group', { name: 'Environment' }).getByRole('button', { name: 'Celestial terrace' })).toBeEnabled();
 });
 

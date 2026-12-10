@@ -8,15 +8,14 @@ export interface QualitySettings {
   /** Frame cap when only small views are on screen, or always on the low tier. */
   readonly idleFps: number;
   readonly propLights: boolean;
-  readonly segments: number;
   readonly environmentLighting: boolean;
   readonly sparkles: boolean;
 }
 
 const SETTINGS: Record<QualityTier, QualitySettings> = {
-  low: { tier: 'low', dpr: [0.75, 1], idleFps: 24, propLights: false, segments: 14, environmentLighting: false, sparkles: false },
-  medium: { tier: 'medium', dpr: [1, 1.5], idleFps: 30, propLights: true, segments: 22, environmentLighting: true, sparkles: true },
-  high: { tier: 'high', dpr: [1, 2], idleFps: 30, propLights: true, segments: 32, environmentLighting: true, sparkles: true },
+  low: { tier: 'low', dpr: [0.75, 1], idleFps: 24, propLights: false, environmentLighting: false, sparkles: false },
+  medium: { tier: 'medium', dpr: [1, 1.5], idleFps: 30, propLights: true, environmentLighting: true, sparkles: true },
+  high: { tier: 'high', dpr: [1, 2], idleFps: 30, propLights: true, environmentLighting: true, sparkles: true },
 };
 
 /** Coarse device-capability guess. Cheap, synchronous, and never blocks render. */

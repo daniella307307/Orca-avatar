@@ -7,7 +7,7 @@ Muse has two faces:
 - **A floating companion** in the corner of every page. She greets you, explores when you change areas, works while you type, reads while a document is open, waits while something loads, perks up for notifications and celebrates when you tick off a task. She steps aside whenever a dialog opens.
 - **Her own world** at `/muse`. It's an interactive 3D room with a mirror, a wardrobe, clickable props, an activity timeline and milestones that unlock new looks.
 
-She is built entirely in code from primitives on a 17-joint rig, so there are no binary assets to license or download. The figure is one component, and you can swap it for a GLB or VRM character without touching anything else.
+She is an anime-style VRM character. The current model is a stand-in: a VRoid Project sample that allows commercial use, modification and redistribution without credit. To use your own, export a `.vrm` from VRoid Studio and follow [Swap the character](docs/CUSTOMIZING.md#swap-the-character).
 
 ## Quick start
 
@@ -37,7 +37,7 @@ Append `?quality=low|medium|high` to any URL to force a rendering tier.
 
 - **`src/activity`** holds the event contract, DOM emitters (focus, idle, visibility), `trackRequest` for slow async work, privacy-safe labels and local history.
 - **`src/avatar/engine`** maps events to avatar states in one exhaustive switch. A pure `step()` function makes every decision, and a thin controller adds timers.
-- **`src/avatar/three`** has one shared WebGL canvas, scissored into any number of `MuseView`s. It also holds the procedural figure, the poses and the quality tiers.
+- **`src/avatar/three`** has one shared WebGL canvas, scissored into any number of `MuseView`s. It also holds the VRM loader and retargeting (`three/vrm`), jewelry attachments, the poses and the quality tiers.
 - **`src/avatar/floating`** and **`src/avatar/world`** are the two experiences. Both read the same engine store.
 - **`src/avatar/customization`** contains the typed catalog, milestones and persisted preferences.
 - **`src/modules`** has the example ORCA modules: Home, Tasks, Library and Notifications.

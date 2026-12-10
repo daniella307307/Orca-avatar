@@ -114,7 +114,7 @@ export const DEFAULT_LOOK: AvatarLook = {
   shoes: 'stilettos',
   jewelry: ['scorpio-pendant'],
   accessory: 'none',
-  skinTone: '#b57a55',
+  skinTone: '#5a3624',
   pose: 'confident',
   environment: 'midnight-loft',
 };

@@ -6,7 +6,7 @@ import { MeshBasicMaterial, NoBlending, PerspectiveCamera as PerspectiveCameraIm
 import { activityBus } from '../../activity/bus';
 import { useMusePreferences } from '../customization/preferences';
 import { detectQuality, usePageVisible, usePrefersReducedMotion, type QualitySettings } from './capabilities';
-import { MuseFigure } from './figure/MuseFigure';
+import { MuseVrm } from './vrm/MuseVrm';
 import { useDisposable } from './useDisposable';
 import { useViewRegistry } from './viewRegistry';
 
@@ -156,7 +156,7 @@ export function MuseView({ framing, className, children, interactive = true, mas
       <FramedCamera framing={framing} />
       <StudioLights environment={framing === 'world' && quality.environmentLighting} />
       {framing === 'world' && <WorldControls reducedMotion={reducedMotion} />}
-      <MuseFigure look={look} segments={quality.segments} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} />
+      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} />
       {children}
       {mask === 'circle' && <CircleMask />}
     </View>

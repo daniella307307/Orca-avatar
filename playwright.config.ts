@@ -6,7 +6,8 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 60_000,
+  // A software-rendered VRM character runs at ~6 fps in the world view; real GPUs run it at full rate.
+  timeout: 120_000,
   expect: { timeout: 15_000 },
   // Each page software-renders WebGL; more workers than this starve the CPU and time out.
   workers: 2,

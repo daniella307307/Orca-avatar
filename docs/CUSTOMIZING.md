@@ -27,7 +27,8 @@ Form focus is detected automatically. For a brand-new kind of activity:
 ## Add wardrobe items
 
 - **Colour:** add a swatch to `OUTFIT_COLORS`, `HAIR_COLORS` or `SKIN_TONES` in `catalog.ts`.
-- **Outfit:** add an entry to `OUTFITS`. Then add its segment coverage to `COVERAGE` and any garment meshes to `HipsWear`, `ChestWear` or `KneeWear` in `three/figure/Wardrobe.tsx`. TypeScript flags each switch that needs a case.
+- **Outfit, hairstyle, shoes:** these change mesh shape, so they need a model with those parts. They stay hidden while `CHARACTER.swappable` says the model can't change them.
+- **Jewelry or accessory:** add the item to `catalog.ts`, its meshes to `three/accessories.tsx`, and an anchor bone in `ANCHORS`.
 - **Unlockable:** set `unlock: '<achievement-id>'` on any catalog item.
 - **Milestone:** add one line to `ACHIEVEMENTS` in `achievements.ts`. Base it on exploration or play, never on work volume.
 
@@ -58,3 +59,12 @@ connectMuse(activityBus, { home: 'Home', reports: 'Reports' }); // once at start
 ```
 
 Call `useOverlayLayer(isOpen)` in your modals and drawers so Muse steps aside.
+
+## Swap the character
+
+1. In VRoid Studio, build her and export VRM (0.x or 1.0).
+2. Shrink the textures: `node tools/optimize-vrm.mjs my-muse.vrm public/models/my-muse.vrm`. It keeps every VRM extension.
+3. Point `modelUrl` in `src/avatar/customization/character.ts` at `/models/my-muse.vrm`. Set `swappable` for the parts your model can actually change.
+4. Check the jewelry: anchors in `three/accessories.tsx` are fitted to the stand-in's bones and may need small offsets.
+
+Poses, expressions, colours, jewelry and the activity engine carry over unchanged.

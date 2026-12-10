@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { activityBus } from '../../activity/bus';
 import type { InteractionTarget } from '../../activity/events';
 import type { EnvironmentId } from '../customization/catalog';
-import { box, cylinder, sphere, star, torus } from '../three/figure/geometry';
+import { box, cylinder, sphere, star, torus } from '../three/geometry';
 import { quality } from '../three/Stage';
 
 interface Palette {
