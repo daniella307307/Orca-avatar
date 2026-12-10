@@ -1,0 +1,132 @@
+/* The boutique: pastel cards, soft washes of each piece's own colour, no settings-form chrome. */
+.panel { display: grid; gap: 12px; min-width: 0; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.scroll { max-height: min(56dvh, 560px); overflow: auto; padding: 2px 4px 4px 2px; margin-right: -4px; }
+
+.toolbar { display: flex; gap: 6px; justify-content: flex-end; }
+.tool, .mini, .primary, .chip, .view, .exit {
+  font: inherit; cursor: pointer; border-radius: 999px; color: var(--text); line-height: 1.2;
+}
+.tool { border: 2px solid var(--border); background: var(--surface); padding: 6px 12px; font-size: 13px; font-weight: 700; min-height: 36px; }
+.tool:hover:not(:disabled) { background: var(--accent-soft); }
+.tool:disabled, .primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.tool:focus-visible, .mini:focus-visible, .primary:focus-visible, .chip:focus-visible, .view:focus-visible, .exit:focus-visible,
+.cardMain:focus-visible, .heart:focus-visible, .miniDot:focus-visible, .wornMain:focus-visible, .wornRemove:focus-visible, .pickDot:focus-visible,
+.select:focus-visible, .input:focus-visible, .aesthetics summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.title { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); font-weight: 800; margin-bottom: 8px; }
+.count { font-weight: 600; letter-spacing: 0.04em; text-transform: none; color: var(--text-muted); }
+
+/* Wearing now */
+.wearing { padding: 12px; border-radius: var(--radius); background: linear-gradient(150deg, var(--pink-soft), var(--lilac-soft) 60%, var(--sky-soft)); border: 2px solid var(--card-edge); }
+.wornList { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.wornChip { display: inline-flex; align-items: center; border-radius: 999px; background: var(--surface); border: 2px solid var(--border); min-width: 0; max-width: 100%; }
+.wornChip[data-selected='true'] { border-color: var(--accent-strong); box-shadow: 0 0 0 3px var(--glow); }
+.wornMain { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 5px 4px 5px 10px; cursor: pointer; font-size: 13px; font-weight: 700; border-radius: 999px; min-width: 0; min-height: 32px; }
+.wornName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.wornRemove { border: 0; background: transparent; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; font-size: 12px; color: var(--text-muted); display: grid; place-items: center; margin-right: 2px; }
+.wornRemove:hover { background: var(--pink-soft); color: var(--danger); }
+.wornChip:not(:has(.wornRemove)) .wornMain { padding-right: 12px; }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 2px rgba(44, 32, 80, 0.2); }
+.picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 2px dashed var(--border); }
+.pickDot { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(44, 32, 80, 0.2); }
+.pickDot[aria-pressed='true'] { border-color: var(--accent-strong); outline: 2px solid var(--surface); outline-offset: -5px; }
+
+/* Section switch */
+.views { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
+.view { flex: 1; border: 0; background: transparent; padding: 8px 6px; font-size: 13px; font-weight: 700; color: var(--text-muted); min-height: 36px; }
+.view:hover { color: var(--text); }
+.view[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 2px 8px var(--glow); }
+
+/* Browse */
+.browser { display: grid; gap: 10px; min-width: 0; }
+.search { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--surface); border: 2px solid var(--border); min-height: 40px; position: relative; }
+.search:focus-within { border-color: var(--accent-strong); }
+.search input { border: 0; background: transparent; flex: 1; min-width: 0; outline: none; padding: 8px 0; }
+.chipRow { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 2px solid var(--border); background: var(--surface); padding: 5px 10px; font-size: 13px; }
+.chip:hover { background: var(--accent-soft); }
+.chip[aria-pressed='true'] { border-color: var(--accent-strong); background: var(--accent-soft); font-weight: 800; }
+.aesthetics summary { cursor: pointer; font-size: 13px; font-weight: 700; padding: 4px 2px; margin-bottom: 6px; border-radius: 8px; }
+
+.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.card {
+  position: relative; display: grid; gap: 4px; padding: 8px 8px 10px; border-radius: var(--radius); min-width: 0;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--wash) 30%, var(--surface)), var(--surface) 70%);
+  border: 2px solid var(--border); transition: transform 0.2s var(--bounce), box-shadow 0.2s var(--ease);
+}
+.card:hover:not([data-locked='true']) { transform: translateY(-2px); box-shadow: 0 8px 18px var(--glow); }
+.card[data-worn='true'] { border-color: var(--accent-strong); box-shadow: 0 0 0 3px var(--glow); }
+.card[data-locked='true'] { opacity: 0.7; filter: saturate(0.6); }
+.cardMain { display: grid; justify-items: center; gap: 2px; border: 0; background: transparent; padding: 6px 2px 2px; cursor: pointer; border-radius: var(--radius-sm); text-align: center; }
+.cardMain:disabled { cursor: not-allowed; }
+.glyph { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; font-size: 30px; background: radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--wash) 45%, var(--surface))); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8), 0 4px 10px var(--glow); }
+.cardName { font-weight: 800; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+.cardSlot { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+.lock { font-size: 11px; text-align: center; color: var(--text-muted); font-weight: 600; }
+.wornTag { position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--accent-strong); color: var(--on-accent); }
+.heart { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: 18px; color: var(--accent-2); display: grid; place-items: center; }
+.heart:hover { background: var(--pink-soft); }
+.heart[aria-pressed='true'] { color: var(--accent-2); }
+.cardDots { display: flex; flex-wrap: wrap; gap: 0; justify-content: center; }
+.miniDot { width: 26px; height: 26px; border: 2px solid transparent; border-radius: 50%; background: transparent; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.miniDot[aria-pressed='true'] { border-color: var(--accent-strong); }
+.miniDot:disabled { cursor: not-allowed; }
+.empty { text-align: center; color: var(--text-muted); font-size: 14px; padding: 18px 8px; border-radius: var(--radius); background: var(--surface-2); margin: 0; }
+.boutiqueNote { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-muted); padding: 12px 14px; border-radius: var(--radius); background: linear-gradient(140deg, var(--butter-soft), var(--pink-soft)); border: 2px dashed var(--border); }
+.boutiqueNote strong { color: var(--text); font-size: 13px; }
+.boutiqueNote code { font-size: 12px; background: var(--surface); padding: 1px 6px; border-radius: 8px; color: var(--text); }
+
+/* Outfits */
+.outfits { display: grid; gap: 14px; }
+.block { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius); background: var(--surface); border: 2px solid var(--border); min-width: 0; margin: 0; }
+.blockTitle { font-size: 15px; font-family: var(--font-display); }
+.inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.fieldLabel { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-muted); flex: 1 1 140px; min-width: 0; }
+.input, .select { font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2); border: 2px solid var(--border); border-radius: 999px; padding: 8px 12px; min-height: 40px; min-width: 0; width: 100%; }
+.select { border-radius: 14px; }
+.input:focus { border-color: var(--accent-strong); outline: none; }
+.primary { border: 0; background: var(--accent-strong); color: var(--on-accent); padding: 8px 16px; font-weight: 800; font-size: 13px; min-height: 40px; }
+.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.mini { border: 2px solid var(--border); background: var(--surface); padding: 4px 10px; font-size: 12px; font-weight: 700; min-height: 30px; }
+.mini:hover { background: var(--accent-soft); }
+.rows, .members { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.row, .collection { padding: 10px; border-radius: var(--radius-sm); background: var(--surface-2); display: grid; gap: 8px; min-width: 0; }
+.rowHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.rowName { font-weight: 800; font-size: 14px; overflow-wrap: anywhere; }
+.rowActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rowActions .select { width: auto; min-height: 32px; padding: 3px 8px; font-size: 12px; }
+.renameForm { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.palette { display: inline-flex; gap: 3px; }
+.collection summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; }
+.collection summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+.collection details > :not(summary) { margin-top: 8px; }
+.member { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.member .rowName { flex: 1; min-width: 80px; font-size: 13px; }
+.note { font-size: 12px; color: var(--text-muted); margin: 0; }
+.compareRow { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Compare on the stage */
+.compare { position: absolute; inset: 56px 10px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; z-index: var(--z-muse-chrome); }
+.side { margin: 0; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-radius: var(--radius); border: 2px solid var(--card-edge); overflow: hidden; box-shadow: var(--shadow); }
+.sideView { position: relative; flex: 1; min-height: 0; }
+.sideLabel { text-align: center; padding: 8px 10px; font-weight: 800; font-size: 14px; background: var(--glass); color: var(--text); backdrop-filter: blur(8px); overflow-wrap: anywhere; }
+.exit { position: absolute; top: 12px; right: 12px; z-index: var(--z-muse-chrome); border: 2px solid var(--card-edge); background: var(--accent-strong); color: var(--on-accent); padding: 8px 16px; font-weight: 800; font-size: 13px; box-shadow: var(--shadow); min-height: 40px; }
+
+/* Runway next-look sparkle */
+.sparkle { position: absolute; inset: 0; z-index: var(--z-muse-chrome); pointer-events: none; display: grid; place-items: center; background: radial-gradient(60% 60% at 50% 55%, rgba(255, 255, 255, 0.85), rgba(255, 190, 230, 0.45) 55%, transparent 80%); animation: veil 0.9s var(--ease) forwards; }
+.sparkle span { position: absolute; font-size: 34px; color: #fff; text-shadow: 0 0 14px var(--pink); animation: twinkle-pop 0.9s var(--ease) forwards; }
+.sparkle span:nth-child(1) { left: 36%; top: 34%; }
+.sparkle span:nth-child(2) { left: 58%; top: 46%; animation-delay: 0.08s; }
+.sparkle span:nth-child(3) { left: 44%; top: 62%; animation-delay: 0.16s; }
+@keyframes veil { 0% { opacity: 0.9; } 100% { opacity: 0; } }
+@keyframes twinkle-pop { 0% { transform: scale(0.3) rotate(0); opacity: 1; } 100% { transform: scale(1.6) rotate(90deg); opacity: 0; } }
+.lookToast { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); z-index: var(--z-muse-chrome); padding: 8px 16px; border-radius: 999px; background: var(--glass); border: 2px solid var(--card-edge); box-shadow: var(--shadow); font-weight: 800; font-size: 13px; max-width: calc(100% - 24px); text-align: center; pointer-events: none; }
+.lookToast:empty { display: none; }
+
+@media (max-width: 560px) {
+  .compare { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scroll { max-height: none; overflow: visible; }
+  .wornName { max-width: 120px; }
+}

@@ -1,82 +1,58 @@
-import {
-  ACCESSORIES, ENVIRONMENTS, HAIR_COLORS, HAIRSTYLES, JEWELRY, OUTFIT_COLORS, OUTFITS, POSES, SHOES, SKIN_TONES,
-  type AvatarLook, type CatalogItem, type Swatch,
-} from '../customization/catalog';
-import { ACHIEVEMENTS } from '../customization/achievements';
-import { CHARACTER } from '../customization/character';
-import { useMusePreferences } from '../customization/preferences';
-import { useMilestones } from '../customization/useMilestones';
-import s from './MuseWorld.module.css';
+import { useState, type KeyboardEvent } from 'react';
+import { useCloset } from '../../wardrobe/closet';
+import type { SlotId } from '../../wardrobe/types';
+import { BasicsPanel } from './BasicsPanel';
+import c from './Closet.module.css';
+import { OutfitsPanel } from './OutfitsPanel';
+import { PiecesBrowser } from './PiecesBrowser';
+import { WearingStrip } from './WearingStrip';
 
-const unlockHint = (item: CatalogItem<string>) => {
-  const a = ACHIEVEMENTS.find((x) => x.id === item.unlock);
-  return a ? `Unlock: ${a.name}. ${a.description}` : undefined;
-};
+type View = 'pieces' | 'outfits' | 'me';
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'pieces', label: 'Pieces' },
+  { id: 'outfits', label: 'Outfits' },
+  { id: 'me', label: 'Her look' },
+];
 
-function Choice<Id extends string>({ title, items, value, onPick }: { title: string; items: readonly CatalogItem<Id>[]; value: Id; onPick: (id: Id) => void }) {
-  const { isUnlocked } = useMilestones();
+/** The try-on panel: what she wears, a boutique to browse, saved outfits and the basics. */
+export function WardrobePanel() {
+  const [view, setView] = useState<View>('pieces');
+  const [selected, setSelected] = useState<SlotId | null>(null);
+  const canUndo = useCloset((s) => s.history.length > 0);
+  const canRedo = useCloset((s) => s.future.length > 0);
+  const undo = useCloset((s) => s.undo);
+  const redo = useCloset((s) => s.redo);
+  // Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z while focus is in the panel. Text fields keep their own undo.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || t.closest('input, textarea, select')) return;
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+  };
   return (
-    <div className={s.section} role="group" aria-label={title}>
-      <div className={s.sectionTitle}>{title}</div>
-      <div className={s.chips}>
-        {items.map((item) => {
-          const open = isUnlocked(item);
-          return (
-            <button key={item.id} className={s.chip} aria-pressed={value === item.id} disabled={!open} title={open ? item.name : unlockHint(item)} onClick={() => onPick(item.id)}>
-              {open ? item.name : `🔒 ${item.name}`}
-            </button>
-          );
-        })}
+    <div className={c.panel} onKeyDown={onKeyDown}>
+      <div className={c.toolbar} role="toolbar" aria-label="History">
+        <button type="button" className={c.tool} disabled={!canUndo} onClick={undo}>
+          <span aria-hidden>↶</span> Undo
+        </button>
+        <button type="button" className={c.tool} disabled={!canRedo} onClick={redo}>
+          <span aria-hidden>↷</span> Redo
+        </button>
       </div>
-    </div>
-  );
-}
-
-function Swatches({ title, swatches, value, onPick }: { title: string; swatches: readonly Swatch[]; value: string; onPick: (hex: string) => void }) {
-  return (
-    <div className={s.section} role="group" aria-label={title}>
-      <div className={s.sectionTitle}>{title}</div>
-      <div className={s.chips}>
-        {swatches.map((sw) => (
-          <button key={sw.id} className={s.swatch} style={{ background: sw.hex }} aria-pressed={value === sw.hex} aria-label={sw.name} title={sw.name} onClick={() => onPick(sw.hex)} />
+      <WearingStrip selected={selected} onSelect={setSelected} />
+      <div className={c.views} role="group" aria-label="Wardrobe sections">
+        {VIEWS.map((v) => (
+          <button key={v.id} type="button" className={c.view} aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+            {v.label}
+          </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-export function WardrobePanel() {
-  const look = useMusePreferences((p) => p.look);
-  const update = useMusePreferences((p) => p.updateLook);
-  const { isUnlocked } = useMilestones();
-  const set = <K extends keyof AvatarLook>(key: K) => (value: AvatarLook[K]) => update({ [key]: value } as Partial<AvatarLook>);
-  const toggleJewelry = (id: AvatarLook['jewelry'][number]) =>
-    update({ jewelry: look.jewelry.includes(id) ? look.jewelry.filter((j) => j !== id) : [...look.jewelry, id] });
-
-  return (
-    <div className={s.scroll}>
-      {CHARACTER.swappable.outfit && <Choice title="Outfit" items={OUTFITS} value={look.outfit} onPick={set('outfit')} />}
-      <Swatches title="Outfit colour" swatches={OUTFIT_COLORS} value={look.outfitColor} onPick={set('outfitColor')} />
-      {CHARACTER.swappable.hair && <Choice title="Hair" items={HAIRSTYLES} value={look.hair} onPick={set('hair')} />}
-      <Swatches title="Hair colour" swatches={HAIR_COLORS} value={look.hairColor} onPick={set('hairColor')} />
-      {CHARACTER.swappable.shoes && <Choice title="Shoes" items={SHOES} value={look.shoes} onPick={set('shoes')} />}
-      <div className={s.section} role="group" aria-label="Jewelry">
-        <div className={s.sectionTitle}>Jewelry</div>
-        <div className={s.chips}>
-          {JEWELRY.map((item) => {
-            const open = isUnlocked(item);
-            return (
-              <button key={item.id} className={s.chip} aria-pressed={look.jewelry.includes(item.id)} disabled={!open} title={open ? item.name : unlockHint(item)} onClick={() => toggleJewelry(item.id)}>
-                {open ? item.name : `🔒 ${item.name}`}
-              </button>
-            );
-          })}
-        </div>
+      <div className={c.scroll}>
+        {view === 'pieces' && <PiecesBrowser onWorn={setSelected} />}
+        {view === 'outfits' && <OutfitsPanel />}
+        {view === 'me' && <BasicsPanel />}
       </div>
-      <Choice title="Accessory" items={ACCESSORIES} value={look.accessory} onPick={set('accessory')} />
-      <Swatches title="Skin tone" swatches={SKIN_TONES} value={look.skinTone} onPick={set('skinTone')} />
-      <Choice title="Pose" items={POSES} value={look.pose} onPick={set('pose')} />
-      <Choice title="Environment" items={ENVIRONMENTS} value={look.environment} onPick={set('environment')} />
     </div>
   );
 }

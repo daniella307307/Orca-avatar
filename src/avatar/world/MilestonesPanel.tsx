@@ -1,9 +1,10 @@
-import { ACCESSORIES, ENVIRONMENTS, HAIRSTYLES, JEWELRY, OUTFITS, POSES, type CatalogItem } from '../customization/catalog';
+import { getItems } from '../../wardrobe/registry';
+import { ENVIRONMENTS, POSES, type CatalogItem } from '../customization/catalog';
 import { ACHIEVEMENTS } from '../customization/achievements';
 import { useMilestones } from '../customization/useMilestones';
 import s from './MuseWorld.module.css';
 
-const ALL_ITEMS: readonly CatalogItem<string>[] = [...HAIRSTYLES, ...OUTFITS, ...JEWELRY, ...ACCESSORIES, ...POSES, ...ENVIRONMENTS];
+const ALL_ITEMS: readonly CatalogItem<string>[] = [...getItems(), ...POSES, ...ENVIRONMENTS];
 
 export function MilestonesPanel() {
   const { stats, reached } = useMilestones();

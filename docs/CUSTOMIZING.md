@@ -28,10 +28,41 @@ Form focus is detected automatically. For a brand-new kind of activity:
 
 ## Add wardrobe items
 
-- **Colour:** add a swatch to `OUTFIT_COLORS`, `HAIR_COLORS` or `SKIN_TONES` in `catalog.ts`.
-- **Outfit, hairstyle, shoes:** these change mesh shape, so they need a model with those parts. They stay hidden while `CHARACTER.swappable` says the model can't change them.
-- **Jewelry or accessory:** add the item to `catalog.ts`, its meshes to `three/accessories.tsx`, and an anchor bone in `ANCHORS`.
-- **Unlockable:** set `unlock: '<achievement-id>'` on any catalog item.
+Her clothes are real 3D garments generated in the browser from a small JSON *recipe*: tops and bottoms are cut from her own body and follow its skeleton, skirts, coats, shoes, hats, bags and jewellery are built procedurally, and makeup is painted onto her face. See [ADR 0002](adr/0002-wardrobe-rendering.md) for how it works and [ADR 0003](adr/0003-closet-and-try-on.md) for the closet.
+
+- **Your own items** go in `wardrobe-private/items/*.json`. That folder is gitignored, so your designs never reach GitHub; a fresh clone shows only the built-in pieces. Each file is one item:
+
+  ```json
+  {
+    "id": "mine/striped-tee",
+    "name": "Striped tee",
+    "slot": "top",
+    "covers": [],
+    "categories": ["casual"],
+    "aesthetics": ["casual-chic"],
+    "hides": ["chest", "belly"],
+    "asset": {
+      "kind": "generated",
+      "recipe": {
+        "shape": "shell",
+        "regions": ["shoulders", "chest", "belly", "upper-arms"],
+        "sleeve": "short",
+        "fabric": { "pattern": "stripes" }
+      }
+    },
+    "variants": [{ "id": "navy", "name": "Navy stripe", "colors": ["#f6f1e7", "#1f2a4d"] }]
+  }
+  ```
+
+  - `id` is `<folder>/<name>` in lowercase with dashes. `slot` is one of `SLOTS` in `src/wardrobe/types.ts`; `covers` lists other slots it replaces (a dress covers `top` and `bottom`); `hides` lists body regions fully under it.
+  - `categories` and `aesthetics` come from `CATEGORIES` and `AESTHETICS` in the same file; the boutique filters on them.
+  - `variants` are colourways: `colors[0]` is the main colour, the rest are pattern or trim colours.
+  - The recipe shapes (`shell`, `skirt`, `outer`, `shoe`, `rigid`, `composite`), their options and defaults are typed in `src/wardrobe/generate/recipe.ts`. Makeup uses `"asset": { "kind": "face-layer", "layer": { "area": "lips", "opacity": 0.6 } }`.
+- **Check your files:** `npx vitest run src/wardrobe` parses every private item and wears it onto the default outfit; a malformed file fails with its name. In dev, the console also warns about files it skipped. `node scripts/wardrobe-coverage.mjs` prints how many items each category × aesthetic has.
+- **Preview one outfit:** in dev, add `?outfit=<url-encoded JSON outfit>` to `/muse`, for example `{"base":{"item":"builtin/base-innerwear","variant":"default"},"hair":{"item":"builtin/stand-in-hair","variant":"default"},"top":{"item":"mine/striped-tee","variant":"navy"}}`.
+- **Built-in items** (shipped in the repo) live in `BUILTIN_ITEMS` in `src/wardrobe/registry.ts`.
+- **Colour swatches** for her hair and skin, and the stand-in dress colourways, are in `catalog.ts`.
+- **Unlockable:** set `unlock: '<achievement-id>'` on an item.
 - **Milestone:** add one line to `ACHIEVEMENTS` in `achievements.ts`. Base it on exploration or play, never on work volume.
 
 ## Add a pose or animation
@@ -70,7 +101,7 @@ Call `useOverlayLayer(isOpen)` in your modals and drawers so Muse steps aside.
 
 1. In VRoid Studio, build her and export VRM (0.x or 1.0).
 2. Shrink the textures: `node tools/optimize-vrm.mjs my-muse.vrm public/models/my-muse.vrm`. It keeps every VRM extension.
-3. Point `modelUrl` in `src/avatar/customization/character.ts` at `/models/my-muse.vrm`. Set `swappable` for the parts your model can actually change.
-4. Check the jewelry: anchors in `three/accessories.tsx` are fitted to the stand-in's bones and may need small offsets.
+3. Point `modelUrl` in `src/avatar/customization/character.ts` at `/models/my-muse.vrm`.
+4. Check the wardrobe: generated garments follow any VRoid-style body, but the built-in dress, shoes and hair items name the stand-in's VRoid materials, and bone-mounted pieces (jewellery, hats, bags) are fitted to the stand-in's measured bones and may need small offsets.
 
-Poses, expressions, colours, jewelry and the activity engine carry over unchanged.
+Poses, expressions, colours and the activity engine carry over unchanged.

@@ -1,7 +1,7 @@
 import { POSES } from '../customization/catalog';
 import { JOINTS, walkBob, walkPose } from '../three/poses';
 import { RUNWAY, type Point } from './layout';
-import { pathLength, planShow, pointAlong, poseSequence, SHOW_PHASES, showAt, showFrame, STRIDE_LENGTH, WALK_SPEED, type ShowPhase } from './runway';
+import { LOOK_SWAP_AT, pathLength, pickNextLook, planShow, pointAlong, poseSequence, SHOW_PHASES, showAt, showFrame, STRIDE_LENGTH, WALK_SPEED, type ShowPhase } from './runway';
 
 const STRAIGHT = RUNWAY.path;
 const L_SHAPE: readonly Point[] = [[0, 0], [0, 2], [1.5, 2]];
@@ -179,5 +179,60 @@ describe('showFrame', () => {
         expect(frame.lift).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+});
+
+describe('next look', () => {
+  const turnStart = (p: ReturnType<typeof planShow>) => p.duration.walkingOut + p.duration.posing;
+
+  it('changes exactly once, at the turn, and stays changed to the end', () => {
+    const plan = planShow(STRAIGHT);
+    const flips: number[] = [];
+    let prev = false;
+    for (const t of sweep(plan.total, 0.02)) {
+      const { nextLook, phase } = showAt(plan, t);
+      if (nextLook !== prev) flips.push(t);
+      if (phase === 'idle' || phase === 'walkingOut' || phase === 'posing') expect(nextLook).toBe(false);
+      if (phase === 'walkingBack' || phase === 'done') expect(nextLook).toBe(true);
+      prev = nextLook;
+    }
+    expect(flips).toHaveLength(1);
+    const swap = turnStart(plan) + plan.duration.turning * LOOK_SWAP_AT;
+    expect(flips[0]).toBeGreaterThanOrEqual(swap - 0.03);
+    expect(flips[0]).toBeLessThanOrEqual(swap + 0.03);
+    expect(showAt(plan, plan.total + 3).nextLook).toBe(true);
+  });
+
+  it('sparkles around the swap and nowhere else', () => {
+    const plan = planShow(STRAIGHT);
+    const swap = turnStart(plan) + plan.duration.turning * LOOK_SWAP_AT;
+    expect(showAt(plan, swap).glow).toBeCloseTo(1, 6);
+    expect(showAt(plan, turnStart(plan) - 0.1).glow).toBe(0);
+    expect(showAt(plan, plan.total - 0.1).glow).toBe(0);
+    for (const t of sweep(plan.total)) {
+      const g = showAt(plan, t).glow;
+      expect(g).toBeGreaterThanOrEqual(0);
+      expect(g).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('with reduced motion switches instantly at the start of the turn and never sparkles', () => {
+    const plan = planShow(STRAIGHT, { reducedMotion: true });
+    expect(showAt(plan, turnStart(plan) - 0.01).nextLook).toBe(false);
+    expect(showAt(plan, turnStart(plan) + 0.01).nextLook).toBe(true);
+    for (const t of sweep(plan.total)) expect(showAt(plan, t).glow).toBe(0);
+  });
+
+  it('picks the next look in order, wrapping, and starts the list when she wears none of them', () => {
+    const looks = ['a', 'b', 'c'];
+    expect(pickNextLook(looks, (l) => l === 'a')).toBe('b');
+    expect(pickNextLook(looks, (l) => l === 'c')).toBe('a');
+    expect(pickNextLook(looks, (l) => l === 'zzz')).toBe('a');
+  });
+
+  it('has nothing to change into with no looks, or only the one she wears', () => {
+    expect(pickNextLook([], () => true)).toBeNull();
+    expect(pickNextLook(['a'], (l) => l === 'a')).toBeNull();
+    expect(pickNextLook(['a'], () => false)).toBe('a');
   });
 });

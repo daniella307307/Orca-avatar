@@ -15,40 +15,6 @@ export interface Swatch {
 
 const items = <Id extends string>(list: readonly CatalogItem<Id>[]) => list;
 
-export const HAIRSTYLES = items([
-  { id: 'long-waves', name: 'Long waves' },
-  { id: 'high-ponytail', name: 'High ponytail' },
-  { id: 'sleek-bun', name: 'Sleek bun' },
-  { id: 'curtain-bangs', name: 'Curtain bangs', unlock: 'regular' },
-] as const);
-
-export const OUTFITS = items([
-  { id: 'wrap-dress', name: 'Wrap dress' },
-  { id: 'blazer-set', name: 'Blazer & pencil skirt' },
-  { id: 'jumpsuit', name: 'Wide-leg jumpsuit' },
-  { id: 'lounge', name: 'Lounge set' },
-  { id: 'evening-gown', name: 'Scorpio gown', unlock: 'regular' },
-] as const);
-
-export const SHOES = items([
-  { id: 'stilettos', name: 'Stilettos' },
-  { id: 'ankle-boots', name: 'Ankle boots' },
-  { id: 'sneakers', name: 'Platform sneakers' },
-] as const);
-
-export const JEWELRY = items([
-  { id: 'scorpio-pendant', name: 'Scorpio pendant' },
-  { id: 'gold-hoops', name: 'Gold hoops', unlock: 'stylist' },
-  { id: 'star-cuffs', name: 'Star cuffs', unlock: 'stargazer' },
-] as const);
-
-export const ACCESSORIES = items([
-  { id: 'none', name: 'None' },
-  { id: 'handbag', name: 'Mini handbag' },
-  { id: 'sunglasses', name: 'Cat-eye sunglasses', unlock: 'explorer' },
-  { id: 'star-halo', name: 'Star halo', unlock: 'collector' },
-] as const);
-
 export const POSES = items([
   { id: 'confident', name: 'Confident' },
   { id: 'cute', name: 'Cute' },
@@ -67,14 +33,10 @@ export const ENVIRONMENTS = items([
   { id: 'celestial-terrace', name: 'Pastel twilight terrace', unlock: 'world-traveler' },
 ] as const);
 
-export type HairStyleId = (typeof HAIRSTYLES)[number]['id'];
-export type OutfitId = (typeof OUTFITS)[number]['id'];
-export type ShoeId = (typeof SHOES)[number]['id'];
-export type JewelryId = (typeof JEWELRY)[number]['id'];
-export type AccessoryId = (typeof ACCESSORIES)[number]['id'];
 export type PoseId = (typeof POSES)[number]['id'];
 export type EnvironmentId = (typeof ENVIRONMENTS)[number]['id'];
 
+/** Colourways of the stand-in dress and shoes (`builtin/stand-in-*` variants). */
 export const OUTFIT_COLORS: readonly Swatch[] = [
   { id: 'burgundy', name: 'Burgundy', hex: '#6d1a30' },
   { id: 'plum', name: 'Plum', hex: '#5b2152' },
@@ -108,27 +70,16 @@ export const SKIN_TONES: readonly Swatch[] = [
   { id: 'ebony', name: 'Ebony', hex: '#5a3624' },
 ];
 
+/** Her body and stage. What she wears lives in the closet (`src/wardrobe`). */
 export interface AvatarLook {
-  hair: HairStyleId;
   hairColor: string;
-  outfit: OutfitId;
-  outfitColor: string;
-  shoes: ShoeId;
-  jewelry: JewelryId[];
-  accessory: AccessoryId;
   skinTone: string;
   pose: PoseId;
   environment: EnvironmentId;
 }
 
 export const DEFAULT_LOOK: AvatarLook = {
-  hair: 'long-waves',
   hairColor: '#24150f',
-  outfit: 'wrap-dress',
-  outfitColor: '#6d1a30',
-  shoes: 'stilettos',
-  jewelry: ['scorpio-pendant'],
-  accessory: 'none',
   skinTone: '#5a3624',
   pose: 'confident',
   environment: 'pastel-atelier',
@@ -144,15 +95,7 @@ export function parseLook(raw: unknown): AvatarLook {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_LOOK;
   return {
-    hair: pick(HAIRSTYLES, r.hair, d.hair),
     hairColor: pickSwatch(HAIR_COLORS, r.hairColor, d.hairColor),
-    outfit: pick(OUTFITS, r.outfit, d.outfit),
-    outfitColor: pickSwatch(OUTFIT_COLORS, r.outfitColor, d.outfitColor),
-    shoes: pick(SHOES, r.shoes, d.shoes),
-    jewelry: Array.isArray(r.jewelry)
-      ? [...new Set(r.jewelry.filter((j): j is JewelryId => JEWELRY.some((i) => i.id === j)))]
-      : d.jewelry,
-    accessory: pick(ACCESSORIES, r.accessory, d.accessory),
     skinTone: pickSwatch(SKIN_TONES, r.skinTone, d.skinTone),
     pose: pick(POSES, r.pose, d.pose),
     environment: pick(ENVIRONMENTS, r.environment, d.environment),

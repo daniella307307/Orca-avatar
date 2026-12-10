@@ -65,19 +65,149 @@ test('diary words never reach the activity timeline', async ({ page }) => {
   await expect(timeline).not.toContainText('barista');
 });
 
-test('wardrobe choices persist across reloads', async ({ page }) => {
+const pieces = (page: Page) => page.getByRole('list', { name: 'Pieces', exact: true });
+const piece = (page: Page, name: string) => pieces(page).getByRole('button', { name, exact: true });
+const worn = (page: Page) => page.getByRole('list', { name: 'Worn pieces', exact: true });
+const section = (page: Page, name: string) => page.getByRole('group', { name: 'Wardrobe sections' }).getByRole('button', { name });
+
+test('clicking a piece puts it on her at once, and she can take it off again', async ({ page }) => {
   await page.goto('/muse');
-  await page.getByRole('group', { name: 'Outfit colour' }).getByRole('button', { name: 'Plum' }).click();
+  await expect(worn(page)).not.toContainText('Mini handbag');
+  await piece(page, 'Mini handbag').click();
+  await expect(piece(page, 'Mini handbag')).toHaveAttribute('aria-pressed', 'true');
+  await expect(worn(page)).toContainText('Mini handbag');
+  await page.getByRole('button', { name: 'Take off Mini handbag' }).click();
+  await expect(worn(page)).not.toContainText('Mini handbag');
+  await expect(piece(page, 'Mini handbag')).toHaveAttribute('aria-pressed', 'false');
+  // Her base layer and hair can never come off.
+  await expect(page.getByRole('button', { name: /^Take off (Base layer|Side ponytail)/ })).toHaveCount(0);
+});
+
+test('shoes and accessories change independently, and a colourway can be picked', async ({ page }) => {
+  await page.goto('/muse');
+  await piece(page, 'Mini handbag').click();
+  await page.getByRole('button', { name: 'Platform heels in Lavender' }).click();
+  await expect(page.getByRole('button', { name: 'Platform heels in Lavender' })).toHaveAttribute('aria-pressed', 'true');
+  // The dress keeps its own colour.
+  await expect(page.getByRole('button', { name: 'Ruffle dress in Burgundy' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(worn(page)).toContainText('Mini handbag');
+  await page.getByRole('button', { name: 'Ruffle dress, Dress' }).click();
+  await page.getByRole('group', { name: 'Colours for Ruffle dress' }).getByRole('button', { name: 'Peach' }).click();
+  await expect(page.getByRole('button', { name: 'Ruffle dress in Peach' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('what she wears persists across reloads', async ({ page }) => {
+  await page.goto('/muse');
+  await piece(page, 'Mini handbag').click();
+  await page.getByRole('button', { name: 'Ruffle dress in Plum' }).click();
+  await page.getByRole('group', { name: 'Wardrobe sections' }).getByRole('button', { name: 'Her look' }).click();
   await page.getByRole('group', { name: 'Skin tone' }).getByRole('button', { name: 'Cocoa' }).click();
   await page.reload();
-  await expect(page.getByRole('group', { name: 'Outfit colour' }).getByRole('button', { name: 'Plum' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(worn(page)).toContainText('Mini handbag');
+  await expect(page.getByRole('button', { name: 'Ruffle dress in Plum' })).toHaveAttribute('aria-pressed', 'true');
+  await section(page, 'Her look').click();
   await expect(page.getByRole('group', { name: 'Skin tone' }).getByRole('button', { name: 'Cocoa' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('locked items stay locked until their milestone', async ({ page }) => {
+test('her look from before the closet existed carries over', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    if (localStorage.getItem('orca.muse.v1')) return;
+    localStorage.setItem('orca.muse.v1', JSON.stringify({ state: { look: { outfitColor: '#c3a8f0', jewelry: ['scorpio-pendant', 'star-cuffs'], accessory: 'handbag' } }, version: 1 }));
+  });
+  const page = await context.newPage();
   await page.goto('/muse');
-  await expect(page.getByRole('group', { name: 'Jewelry' }).getByRole('button', { name: /Gold hoops/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Ruffle dress in Lavender' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(worn(page)).toContainText('Mini handbag');
+  await expect(worn(page)).toContainText('Scorpio pendant');
+  await context.close();
+});
+
+test('undo and redo walk back through her looks, by button and by keyboard', async ({ page }) => {
+  await page.goto('/muse');
+  const undo = page.getByRole('button', { name: /Undo/ });
+  const redo = page.getByRole('button', { name: /Redo/ });
+  await expect(undo).toBeDisabled();
+  await piece(page, 'Mini handbag').click();
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(worn(page)).not.toContainText('Mini handbag');
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await expect(worn(page)).toContainText('Mini handbag');
+  await piece(page, 'Mini handbag').focus();
+  await page.keyboard.press('Control+z');
+  await expect(worn(page)).not.toContainText('Mini handbag');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(worn(page)).toContainText('Mini handbag');
+});
+
+test('outfits can be saved, worn again, gathered into collections and compared', async ({ page }) => {
+  await page.goto('/muse');
+  await piece(page, 'Mini handbag').click();
+  await section(page, 'Outfits').click();
+  await page.getByLabel('Outfit name').fill('Brunch');
+  await page.getByRole('button', { name: 'Save outfit' }).click();
+  await expect(page.getByRole('button', { name: 'Wear Brunch' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Take off Mini handbag' }).click();
+  await page.getByRole('button', { name: 'Wear Brunch' }).click();
+  await expect(worn(page)).toContainText('Mini handbag');
+
+  await page.getByLabel('Collection name').fill('Summer');
+  await page.getByRole('button', { name: 'Create collection' }).click();
+  await page.getByLabel('Add Brunch to a collection').selectOption({ label: 'Summer' });
+  await page.locator('summary', { hasText: 'Summer' }).click();
+  await expect(page.getByRole('list', { name: 'Looks in Summer' })).toContainText('Brunch');
+
+  // Compare what she wears now against Brunch.
+  await page.getByLabel('Right look').selectOption({ label: 'Brunch' });
+  await page.getByRole('button', { name: 'Compare side by side' }).click();
+  const compare = page.getByRole('group', { name: 'Compare looks' }).filter({ has: page.getByRole('figure') });
+  await expect(compare.getByRole('figure')).toHaveCount(2);
+  await expect(compare.getByRole('figure').nth(0)).toContainText('Wearing now');
+  await expect(compare.getByRole('figure').nth(1)).toContainText('Brunch');
+  await page.getByRole('button', { name: 'Exit compare' }).click();
+  await expect(page.getByRole('figure')).toHaveCount(0);
+});
+
+test('on the runway she changes into her next saved look at the turn', async ({ page }) => {
+  await page.goto('/muse');
+  await section(page, 'Outfits').click();
+  await page.getByLabel('Outfit name').fill('Plain');
+  await page.getByRole('button', { name: 'Save outfit' }).click();
+  await section(page, 'Pieces').click();
+  await piece(page, 'Mini handbag').click();
+  await section(page, 'Outfits').click();
+  await page.getByLabel('Outfit name').fill('Bag day');
+  await page.getByRole('button', { name: 'Save outfit' }).click();
+  await expect(worn(page)).toContainText('Mini handbag');
+
+  await page.getByRole('group', { name: 'Runway' }).getByRole('button').click();
+  // She is in "Bag day", so the next look is "Plain": the bag comes off at the turn.
+  await expect(page.getByRole('status').filter({ hasText: 'Next look: Plain' })).toBeVisible({ timeout: 60_000 });
+  await expect(worn(page)).not.toContainText('Mini handbag');
+});
+
+test('a locked piece stays disabled until its milestone', async ({ page }) => {
+  await page.goto('/muse');
+  await expect(piece(page, 'Gold hoops')).toBeDisabled();
+  await expect(page.getByText('Unlocks with Stylist')).toBeVisible();
+  await section(page, 'Her look').click();
   await expect(page.getByRole('group', { name: 'Environment' }).getByRole('button', { name: 'Pastel twilight terrace' })).toBeEnabled();
+});
+
+test('the category and favourite filters narrow the boutique', async ({ page }) => {
+  await page.goto('/muse');
+  await page.getByRole('group', { name: 'Category' }).getByRole('button', { name: /Jewelry/ }).click();
+  // The private catalogue adds more jewellery, so only the built-in pendant is asserted by name.
+  await expect(pieces(page).getByRole('listitem').filter({ hasText: 'Scorpio pendant' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Favourite Scorpio pendant' }).click();
+  await page.getByRole('group', { name: 'Category' }).getByRole('button', { name: /Favourites/ }).click();
+  await expect(pieces(page).getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('group', { name: 'Category' }).getByRole('button', { name: 'All' }).click();
+  await page.getByLabel('Search pieces').fill('halo');
+  await expect(pieces(page).getByRole('listitem')).toHaveCount(1);
 });
 
 test('the world still works without WebGL', async ({ browser }) => {
@@ -102,6 +232,12 @@ test('layout fits small screens without horizontal scroll', async ({ page }) => 
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+  await page.goto('/muse');
+  for (const name of ['Outfits', 'Her look', 'Pieces']) {
+    await section(page, name).click();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, name).toBeLessThanOrEqual(0);
   }
 });
 
@@ -148,6 +284,7 @@ test('the camera follows her down the runway', async ({ page }) => {
 
 test('the environment switch swaps rooms; the runway belongs to the atelier', async ({ page }) => {
   await page.goto('/muse');
+  await section(page, 'Her look').click();
   const rooms = page.getByRole('group', { name: 'Environment' });
   await expect(rooms.getByRole('button', { name: 'Pastel atelier' })).toHaveAttribute('aria-pressed', 'true');
   await rooms.getByRole('button', { name: 'Lilac studio' }).click();

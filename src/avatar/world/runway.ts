@@ -30,6 +30,10 @@ export const WALK_SPEED = 0.85;
 export const STRIDE_LENGTH = 0.95;
 const POSE_HOLD = 1.1;
 const POSES_PER_SHOW = 3;
+/** How far through the turn she changes into the next look. */
+export const LOOK_SWAP_AT = 0.5;
+/** Half-width of the sparkle around the swap point, as a fraction of the turn. */
+const GLOW_SPAN = 0.25;
 const TURN_TIME = 1.4;
 /** Cycles per second of the small pivot steps while turning. */
 const PIVOT_CADENCE = 0.9;
@@ -91,6 +95,10 @@ export interface ShowSnapshot {
   readonly strut: number;
   /** Which of the show's poses is being held while posing. */
   readonly poseIndex: number;
+  /** True from the turn's swap point on: she has changed into the next look. */
+  readonly nextLook: boolean;
+  /** 0..1 sparkle at the swap point, peaking as she changes. Always 0 with reduced motion. */
+  readonly glow: number;
 }
 
 /** The phase boundaries, as cumulative end times. */
@@ -112,7 +120,8 @@ export function showAt(plan: ShowPlan, elapsed: number): ShowSnapshot {
   const outHeading = pointAlong(path, total - 1e-6).heading;
   const backHeading = outHeading + Math.PI;
   const { phase, t, length } = phaseAt(plan, elapsed);
-  const at = (p: { x: number; z: number }, yaw: number, strut: number, cycle: number, poseIndex = 0): ShowSnapshot => ({ phase, elapsed, x: p.x, z: p.z, yaw, strut, cycle, poseIndex });
+  const look = lookState(plan, phase, t, length);
+  const at = (p: { x: number; z: number }, yaw: number, strut: number, cycle: number, poseIndex = 0): ShowSnapshot => ({ phase, elapsed, x: p.x, z: p.z, yaw, strut, cycle, poseIndex, ...look });
 
   switch (phase) {
     case 'idle':
@@ -141,6 +150,29 @@ export function showAt(plan: ShowPlan, elapsed: number): ShowSnapshot {
     case 'done':
       return at(start, backHeading, 0, 0);
   }
+}
+
+/**
+ * The outfit change happens at the turn: a held cut with reduced motion,
+ * otherwise halfway through the pivot with a short sparkle around it.
+ * Once changed she stays in the new look for the walk back and after.
+ */
+function lookState(plan: ShowPlan, phase: ShowPhase, t: number, length: number): Pick<ShowSnapshot, 'nextLook' | 'glow'> {
+  if (phase === 'walkingBack' || phase === 'done') return { nextLook: true, glow: 0 };
+  if (phase !== 'turning') return { nextLook: false, glow: 0 };
+  if (plan.reducedMotion) return { nextLook: true, glow: 0 };
+  const u = t / length;
+  return { nextLook: u >= LOOK_SWAP_AT, glow: Math.max(0, 1 - Math.abs(u - LOOK_SWAP_AT) / GLOW_SPAN) };
+}
+
+/**
+ * Which look follows the one she is in, cycling through the list. Null when
+ * there is nothing to change into. A look that is not in the list starts it.
+ */
+export function pickNextLook<T>(looks: readonly T[], isCurrent: (look: T) => boolean): T | null {
+  const at = looks.findIndex(isCurrent);
+  const next = looks[(at + 1) % looks.length];
+  return next === undefined || at === (at + 1) % looks.length ? null : next;
 }
 
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));

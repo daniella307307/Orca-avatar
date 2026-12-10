@@ -10,6 +10,8 @@ import type { ShowSampler } from '../world/runwayShow';
 import { MuseVrm } from './vrm/MuseVrm';
 import { useDisposable } from './useDisposable';
 import { useViewRegistry } from './viewRegistry';
+import { useCloset } from '../../wardrobe/closet';
+import type { Outfit } from '../../wardrobe/types';
 
 const quality: QualitySettings = detectQuality();
 
@@ -122,15 +124,19 @@ export interface MuseViewProps {
   standY?: number;
   /** Drives her along the runway while a show runs. World view only. */
   performer?: ShowSampler;
+  /** What she wears in this view. Defaults to the closet's current outfit; compare mode passes its own. */
+  outfit?: Outfit;
 }
 
 /**
  * A DOM box that shows Muse. Mount as many as you like: they all share the
  * canvas above, the cached geometry and the same engine state.
  */
-export function MuseView({ framing, className, children, interactive = true, mask, standY = 0, performer }: MuseViewProps) {
+export function MuseView({ framing, className, children, interactive = true, mask, standY = 0, performer, outfit }: MuseViewProps) {
   const register = useViewRegistry((s) => s.register);
   const look = useMusePreferences((s) => s.look);
+  const currentOutfit = useCloset((s) => s.current);
+  const worn = outfit ?? currentOutfit;
   const reducedMotion = usePrefersReducedMotion();
   useEffect(() => register(framing === 'world' ? 'hero' : 'mini'), [register, framing]);
   const onSelect = interactive ? () => activityBus.emit({ type: 'avatar.interacted', target: 'avatar' }) : undefined;
@@ -140,7 +146,7 @@ export function MuseView({ framing, className, children, interactive = true, mas
       <FramedCamera framing={framing} />
       {/* World rooms bring their own lights; thumbnails share the simple studio rig. */}
       {framing !== 'world' && <StudioLights />}
-      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} performer={performer} />
+      <MuseVrm look={look} outfit={worn} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} performer={performer} />
       {children}
       {mask === 'circle' && <CircleMask />}
     </View>

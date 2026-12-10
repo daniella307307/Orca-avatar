@@ -6,8 +6,14 @@ interface ShowStore {
   /** Bumped by every `start`; the sampler begins a fresh show when it changes. */
   runId: number;
   phase: ShowPhase;
+  /** Bumped once per show, at the turn, when she should change into the next look. */
+  lookCue: number;
+  /** The collection whose outfits the show cycles through. Null means every saved outfit. */
+  lookCollection: string | null;
   start: () => void;
   report: (phase: ShowPhase) => void;
+  cueLook: () => void;
+  setLookCollection: (id: string | null) => void;
 }
 
 const BUSY: readonly ShowPhase[] = ['walkingOut', 'posing', 'turning', 'walkingBack'];
@@ -17,6 +23,8 @@ export const isShowRunning = (phase: ShowPhase) => BUSY.includes(phase);
 export const useRunwayShow = create<ShowStore>((set, get) => ({
   runId: 0,
   phase: 'idle',
+  lookCue: 0,
+  lookCollection: null,
   start: () => {
     if (isShowRunning(get().phase)) return;
     set((s) => ({ runId: s.runId + 1, phase: 'walkingOut' }));
@@ -24,6 +32,8 @@ export const useRunwayShow = create<ShowStore>((set, get) => ({
   report: (phase) => {
     if (get().phase !== phase) set({ phase });
   },
+  cueLook: () => set((s) => ({ lookCue: s.lookCue + 1 })),
+  setLookCollection: (lookCollection) => set({ lookCollection }),
 }));
 
 /**
@@ -42,6 +52,7 @@ export function createShowSampler(): ShowSampler {
   let startedAt = 0;
   let plan: ShowPlan | null = null;
   let current: ShowSnapshot | null = null;
+  let cued = false;
 
   return {
     sample(now, reducedMotion) {
@@ -50,6 +61,7 @@ export function createShowSampler(): ShowSampler {
         seen = runId;
         startedAt = now;
         plan = planShow(RUNWAY.path, { reducedMotion });
+        cued = false;
       }
       if (!plan) return null;
       const snap = showAt(plan, now - startedAt);
@@ -60,6 +72,10 @@ export function createShowSampler(): ShowSampler {
         return null;
       }
       current = snap;
+      if (snap.nextLook && !cued) {
+        cued = true;
+        useRunwayShow.getState().cueLook();
+      }
       report(snap.phase === 'idle' ? 'walkingOut' : snap.phase);
       return snap;
     },

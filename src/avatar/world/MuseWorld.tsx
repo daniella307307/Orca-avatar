@@ -9,6 +9,9 @@ import { MuseView } from '../three/Stage';
 import { ActivityPanel } from './ActivityPanel';
 import { CameraDirector } from './CameraDirector';
 import { useCameraDirector } from './camera';
+import { useCompare } from './compare';
+import { CompareStage } from './CompareStage';
+import { LookCue } from './LookCue';
 import { MilestonesPanel } from './MilestonesPanel';
 import s from './MuseWorld.module.css';
 import { CameraBar } from './StageControls';
@@ -33,6 +36,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
   const nudge = useCameraDirector((c) => c.nudge);
   const webgl = hasWebGL();
   const showPhase = useRunwayShow((r) => r.phase);
+  const compare = useCompare((c) => c.sides);
   const sampler = useMemo(createShowSampler, []);
   // Arrow keys and +/- steer the camera when the stage itself has focus.
   const onStageKey = (e: React.KeyboardEvent) => {
@@ -59,7 +63,9 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
       <div className={s.stageBackdrop} aria-hidden />
       <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`} data-show={showPhase} tabIndex={webgl ? 0 : undefined} onKeyDown={onStageKey}>
         <div className={s.stageView} data-muse-stage>
-          {webgl ? (
+          {compare ? (
+            <CompareStage sides={compare} />
+          ) : webgl ? (
             <MuseView framing="world" standY={ENVIRONMENT_SCENES[environment].standY} performer={sampler}>
               <CameraDirector reducedMotion={reducedMotion} anchor={sampler.anchor} />
               <WorldScene environment={environment} onOpenWardrobe={() => setTab('wardrobe')} />
@@ -68,11 +74,14 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
             <MuseSurface framing="world" />
           )}
         </div>
-        {webgl && <CameraBar showsRunway={environment === 'pastel-atelier'} />}
-        <div className={s.stageHud} role="status">
-          <span aria-hidden>✦</span> {STATE_LABELS[state]}
-        </div>
-        <div className={s.hint}>Drag to orbit · scroll or pinch to zoom · tap {twinName}, the orb, lamp, plant or mirror</div>
+        {webgl && !compare && <CameraBar showsRunway={environment === 'pastel-atelier'} />}
+        <LookCue />
+        {!compare && (
+          <div className={s.stageHud} role="status">
+            <span aria-hidden>✦</span> {STATE_LABELS[state]}
+          </div>
+        )}
+        {!compare && <div className={s.hint}>Drag to orbit · scroll or pinch to zoom · tap {twinName}, the orb, lamp, plant or mirror</div>}
       </section>
 
       <aside className={s.side}>

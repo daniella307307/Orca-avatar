@@ -1,6 +1,6 @@
 # ORCA: personal world, fashion studio and desktop companion
 
-Status: approved 2026-12-10 (see section 8 for the decisions). Phase 1 done (see ticked boxes).
+Status: approved 2026-12-10 (see section 8 for the decisions). Phases 1 and 2 done (see ticked boxes and their notes).
 
 ORCA is extended in three directions:
 - the 3D room becomes a pastel fashion atelier with a runway;
@@ -308,27 +308,16 @@ Dependencies: none new. drei 10 already ships `CameraControls`, `MeshReflectorMa
 
 Dependencies: `@gltf-transform/core` and extensions (MIT, dev only, pipeline), and `@pixiv/three-vrm-animation` (MIT, clip layer).
 
-- [ ] **2a. Wardrobe model.** `src/wardrobe/{types,resolver,closet}.ts`. Unit: every slot-conflict rule, undo history cap, saved outfits, collections, and favourites persist and migrate from `orca.muse.v1`.
-- [ ] **2b. Packs and manifest parsing.** Bad entries are skipped and good ones load. Unit: malformed manifests.
-- [ ] **2c. Skinned attachment and body masks (spike first).**
-  - The spike splits the stand-in's dress and shoes into the `dress` and `shoes` slots.
-  - **unknown:** whether VRoid kept the body triangles under the dress. That decides whether masks or a base layer cover it.
-  - Live: take the dress off and put it back, with no poke-through in 6 poses (screenshots).
-- [ ] **2d. Try-on UI.**
-  - Categories and aesthetic filters, click to wear, and remove a single item.
-  - Undo and redo, save outfit, collections, favourites.
-  - **Compare:** two avatars side by side in two views of the one canvas.
-  - Live: wear, remove, save, compare and undo scenarios.
-- [ ] **2e. Extraction pipeline and licence gate.** `tools/wardrobe/*`, `docs/WARDROBE-ASSETS.md`. Unit: a non-redistributable item can't be written into `public/`.
-- [ ] **2f. Makeup layers.** Lips, blush, eyeshadow, liner, each with colour variants. Live: a close-up screenshot shows each layer.
-- [ ] **2g. Hair swap with spring bones.** Live: a swapped hairstyle still sways while walking.
-- [ ] **2h. First packs.** Only real, redistributable items:
-  - the stand-in's dress, shoes and hair, with variants;
-  - the six existing accessories migrated into packs;
-  - makeup;
-  - items from other VRoid sample models **if** their embedded licence allows redistribution, checked per file.
+- [x] **2a. Wardrobe model.** `src/wardrobe/{types,resolver,closet}.ts`. Unit: every slot-conflict rule, undo history cap, saved outfits, collections, and favourites persist and migrate from `orca.muse.v1`. Done: preferences v2 sets the old look's clothing aside as `legacyOutfit`; the closet adopts it once, saves, then clears it ([ADR 0003](../adr/0003-closet-and-try-on.md)).
+- [x] **2b. Item files and parsing.** Bad entries are skipped and good ones load. Unit: malformed items. Done: items are JSON files read by `parseItem` (`src/wardrobe/parse.ts`); `private.test.ts` checks every file in `wardrobe-private/` and passes with none.
+- [x] **2c. Skinned garments and body masks.** Done differently from the spike plan: the full body does exist under the stand-in's dress, so garments are **generated at runtime from the body** (offset shells that copy its skin weights, procedural skirts, outerwear, shoes, bone-mounted rigid items) and the skin under them is hidden by region ([ADR 0002](../adr/0002-wardrobe-rendering.md)). Layering keeps inner cloth under outer cloth; a geometric guard test covers the 12 styled looks and a tops × outerwear matrix.
+- [x] **2d. Try-on UI.** Categories, aesthetic filters, search, favourites, click to wear, remove one piece, undo and redo, saved outfits, collections, compare (two `MuseView`s with their own `outfit`), and runway "next look". e2e covers each scenario with built-in items only.
+- [x] **2e. Asset pipeline.** Replaced by decision 3: designs are recipe JSON in the gitignored `wardrobe-private/`, generated in the browser. Nothing is extracted from third-party models, so no licence gate is needed for clothing; `public/` still holds only the stand-in.
+- [x] **2f. Makeup layers.** Lips, blush, eyeshadow, liner, each with colour variants, painted onto a copy of the face texture. Lips and blush read clearly; eyelid colour is faint because her expressions squint.
+- [ ] **2g. Hair swap with spring bones.** Not done: the stand-in has one hair mesh. Hair accessories (buns, bows, clips, scrunchies, headbands) ship instead.
+- [x] **2h. First items.** Built-in: the stand-in's dress, shoes and hair with colourways, the six accessories, and the base layer. Private (AI-designed, not in git): 228 items across all 29 categories and 12 aesthetics, 2–5 colourways each; `node scripts/wardrobe-coverage.mjs` prints the category × aesthetic counts.
 
-  **Honest limit:** the 29 categories × 12 aesthetics you listed need dozens to hundreds of authored garments. The system and pipeline make each one a drop-in pack, but producing them is asset work, not code (see decision 3 below).
+**Phase 2 limits.** No cloth physics: wide strides can clip skirts. Shoes follow the stand-in's platform-heel feet, so heel styles look alike. The tailored blazer takes ~34 ms to generate the first time (cached after). Skirts under a jacket pinch slightly at the jacket hem, and the layer guard shows a midi skirt can touch a blazer whose hem sits in a narrow band around hip level 3.15 (no catalog item does today).
 
 ### Phase 3: Desktop architecture spike and shell
 
@@ -420,8 +409,8 @@ The packaged app also accepts an API key entered in Settings, stored in the OS k
 1. **Cloud model for conversation: approved.** Conversation text goes to Claude (`claude-opus-5-5`). Audio stays local.
 2. **Conversation loop runs locally: approved.** Messages API tool loop in the Electron main process, history in local SQLite. No Managed Agents.
 3. **Garments are generated by the AI and kept off GitHub.**
-   - The *generator* is generic tooling and stays public in `tools/wardrobe/`, so forkers can use it. It builds garments as offset shells of the base body (copying its skin weights) and procedural skirts and gowns weighted between hips and legs, with procedural fabric textures.
-   - The garment *designs* (recipe files) and every generated `.glb` live in `wardrobe-private/`, which is gitignored.
+   - The *generator* is generic code and stays public in `src/wardrobe/generate/`, so forkers can use it. It builds garments in the browser as offset shells of the base body (copying its skin weights) and procedural skirts and gowns weighted between hips and legs, with procedural fabric patterns. No `.glb` files are produced.
+   - The garment *designs* (recipe files) live in `wardrobe-private/items/`, which is gitignored.
    - A fresh clone has no generated clothes. The app falls back to the stand-in's built-in dress.
    - The licence gate from 2.5 still applies to anything placed in `public/`.
 4. **Mood guessing: allowed, replacing the original "no emotion inference" rule.** Boundaries:

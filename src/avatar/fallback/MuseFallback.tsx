@@ -1,11 +1,14 @@
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { useMusePreferences } from '../customization/preferences';
+import { useCloset } from '../../wardrobe/closet';
+import { outfitAccent } from '../../wardrobe/looks';
 
 /** Shown when WebGL is unavailable: a 2D portrait in her colours, still driven by the engine. */
 export function MuseFallback({ framing }: { framing: 'portrait' | 'full' | 'world' }) {
   const state = useAvatarEngine((s) => s.state);
-  const { outfitColor, hairColor, skinTone } = useMusePreferences((s) => s.look);
+  const { hairColor, skinTone } = useMusePreferences((s) => s.look);
+  const outfitColor = outfitAccent(useCloset((s) => s.current));
   const full = framing !== 'portrait';
   return (
     <figure style={{ margin: 0, width: '100%', height: '100%', display: 'grid', placeItems: 'center' }} aria-label={`Muse is ${STATE_LABELS[state].toLowerCase()}`}>

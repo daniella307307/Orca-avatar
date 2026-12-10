@@ -50,13 +50,18 @@
 - The model downloads once. Each view parses its own instance, because a scene object can have only one parent, and disposes it on unmount.
 - Poses (`poses.ts`) are pure functions from `(state, stance, time)` to 17 joint rotations, an expression, a prop and a sparkle flag. They are authored with arms hanging down. `retarget.ts` maps them onto the VRM's T-pose humanoid rig, and a test checks that every arm segment keeps its authored direction. She eases toward each target frame, which crossfades every transition.
 - Expressions map to VRM presets (`relaxed`, `happy`, `surprised`, `aa`, `blink`), and gaze drives the VRM look-at. Spring bones move her hair.
-- `tint.ts` recolours skin, hair, outfit and shoes by VRoid material names, relative to each texture's average colour, so shading and detail survive. It always starts from the original colours.
-- Jewelry, accessories and held props are mounted on bones (`accessories.tsx`). Their anchors are fitted to the stand-in's measured bones.
-- `CHARACTER.swappable` hides wardrobe sections the model can't change. The stand-in has one outfit, one hairstyle and one pair of shoes, so only colours, jewelry, accessories, poses and rooms apply.
+- `tint.ts` recolours skin, hair and the stand-in's built-in dress and shoes by VRoid material names, relative to each texture's average colour, so shading and detail survive. It always starts from the original colours.
+- Held props are mounted on bones (`accessories.tsx`).
+
+## The wardrobe
+
+What she wears is an `Outfit` (slot → item + colourway) held by the closet store (`src/wardrobe/closet.ts`, `orca.closet.v1`), with undo, saved outfits, collections and favourites. A pure resolver applies slot and `covers` conflicts. Each `MuseView` can wear its own outfit, which is how compare works.
+
+Items come from two places: built-ins in `src/wardrobe/registry.ts`, and AI-designed recipes in the gitignored `wardrobe-private/items/`. `src/wardrobe/generate/` turns a recipe into a skinned mesh on her skeleton (cut from her body, or procedural), cached per item and colourway. `three/wardrobe/` mounts them, hides the skin under them, layers inner cloth under outer cloth, paints makeup onto the face texture, and draws them with toon shading and outlines matching the body. Details: [ADR 0002](adr/0002-wardrobe-rendering.md), [ADR 0003](adr/0003-closet-and-try-on.md).
 
 ## Persistence
 
-All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
+All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, outfits, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseCloset`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
 
 ## Known limits
 

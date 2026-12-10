@@ -2,7 +2,8 @@ import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm';
 import { createPortal, useFrame } from '@react-three/fiber';
 import { useRef, type ReactNode, type RefObject } from 'react';
 import * as THREE from 'three';
-import type { AvatarLook } from '../customization/catalog';
+import type { AttachmentModel } from '../../wardrobe/types';
+import type { Worn } from './wardrobe/worn';
 import { box, sphere, star, torus, shadowTexture } from './geometry';
 import type { PropMaterials } from './materials';
 import { useDisposable } from './useDisposable';
@@ -51,31 +52,38 @@ function OnBone({ vrm, anchor, children }: { vrm: VRM; anchor: Anchor; children:
   );
 }
 
-export function Accessories({ vrm, look, m }: { vrm: VRM; look: AvatarLook; m: PropMaterials }) {
-  const has = (id: AvatarLook['jewelry'][number]) => look.jewelry.includes(id);
+/** Code-built attachments the outfit asks for, one entry per distinct model. */
+const attachmentModels = (worn: readonly Worn[]): Set<AttachmentModel> => {
+  const out = new Set<AttachmentModel>();
+  for (const w of worn) if (w.item.asset.kind === 'attachment') out.add(w.item.asset.model);
+  return out;
+};
+
+export function Accessories({ vrm, worn, m }: { vrm: VRM; worn: readonly Worn[]; m: PropMaterials }) {
+  const models = attachmentModels(worn);
   return (
     <>
-      {has('gold-hoops') && (
+      {models.has('gold-hoops') && (
         <OnBone vrm={vrm} anchor={ANCHORS.hoops}>
           <Hoops m={m} />
         </OnBone>
       )}
-      {look.accessory === 'sunglasses' && (
+      {models.has('sunglasses') && (
         <OnBone vrm={vrm} anchor={ANCHORS.sunglasses}>
           <Sunglasses m={m} />
         </OnBone>
       )}
-      {look.accessory === 'star-halo' && (
+      {models.has('star-halo') && (
         <OnBone vrm={vrm} anchor={ANCHORS.halo}>
           <StarHalo m={m} />
         </OnBone>
       )}
-      {has('scorpio-pendant') && (
+      {models.has('scorpio-pendant') && (
         <OnBone vrm={vrm} anchor={ANCHORS.pendant}>
           <Pendant m={m} />
         </OnBone>
       )}
-      {has('star-cuffs') && (
+      {models.has('star-cuffs') && (
         <>
           <OnBone vrm={vrm} anchor={ANCHORS.cuffL}>
             <Cuff m={m} />
@@ -85,7 +93,7 @@ export function Accessories({ vrm, look, m }: { vrm: VRM; look: AvatarLook; m: P
           </OnBone>
         </>
       )}
-      {look.accessory === 'handbag' && (
+      {models.has('handbag') && (
         <OnBone vrm={vrm} anchor={ANCHORS.bag}>
           <Handbag m={m} />
         </OnBone>

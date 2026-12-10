@@ -1,9 +1,9 @@
 import { Sparkles } from '@react-three/drei';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import type { VRM } from '@pixiv/three-vrm';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import type { AvatarLook } from '../../customization/catalog';
+import { OUTFIT_COLORS, type AvatarLook } from '../../customization/catalog';
 import { CHARACTER } from '../../customization/character';
 import { useAvatarEngine } from '../../engine/controller';
 import { Accessories, GroundShadow, HeldProps } from '../accessories';
@@ -15,9 +15,19 @@ import type { ShowSampler } from '../../world/runwayShow';
 import { disposeVrm, loadVrm } from './loadVrm';
 import { BONES, boneRotation } from './retarget';
 import { applyTints } from './tint';
+import { DEFAULT_OUTFIT } from '../../../wardrobe/registry';
+import type { Outfit } from '../../../wardrobe/types';
+import { devOutfitOverride } from '../wardrobe/devOutfit';
+import { publishRendered, WardrobeRig } from '../wardrobe/rig';
+import { resolveWorn } from '../wardrobe/worn';
+
+/** Tint for stand-in parts that no worn item colours (they are hidden then anyway). */
+const STAND_IN_COLOUR = OUTFIT_COLORS[0]?.hex ?? '#6d1a30';
 
 export interface MuseVrmProps {
   look: AvatarLook;
+  /** What she wears. The wardrobe renderer turns this into meshes, attachments and hidden body regions. */
+  outfit?: Outfit;
   reducedMotion: boolean;
   sparkles?: boolean;
   onSelect?: () => void;
@@ -79,9 +89,20 @@ function useVrm(url: string): VRM | null {
  * render loop, so state changes never re-render React. The pose library is
  * authored once and retargeted onto whichever VRM `CHARACTER` points at.
  */
-export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0, castShadow = false, groundShadow = true, reflectable = false, performer }: MuseVrmProps) {
+export const MuseVrm = memo(function MuseVrm({ look, outfit = DEFAULT_OUTFIT, reducedMotion, sparkles = true, onSelect, standY = 0, castShadow = false, groundShadow = true, reflectable = false, performer }: MuseVrmProps) {
   const vrm = useVrm(CHARACTER.modelUrl);
-  const m = usePropMaterials(look.outfitColor);
+  const worn = useMemo(() => resolveWorn(devOutfitOverride() ?? outfit), [outfit]);
+  const rig = useMemo(() => (vrm ? new WardrobeRig(vrm) : null), [vrm]);
+  useEffect(
+    () => () => {
+      rig?.dispose();
+      if (rig) publishRendered(rig, null);
+    },
+    [rig],
+  );
+  const clothColor = worn.find((w) => w.item.asset.kind === 'builtin' && w.item.asset.part === 'onepiece')?.variant.colors[0] ?? STAND_IN_COLOUR;
+  const bagColor = worn.find((w) => w.item.slot === 'bag')?.variant.colors[0];
+  const m = usePropMaterials(bagColor ?? clothColor);
   const invalidate = useThree((s) => s.invalidate);
   const track = useRef<THREE.Group>(null);
   const root = useRef<THREE.Group>(null);
@@ -93,11 +114,15 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
   const face = useRef<Weights>({ relaxed: 0, happy: 0, surprised: 0, aa: 0, blink: 0 });
 
   useEffect(() => {
-    if (!vrm) return;
-    const shoes = `#${new THREE.Color(look.outfitColor).multiplyScalar(0.45).getHexString()}`;
-    applyTints(vrm.scene, { skin: look.skinTone, hair: look.hairColor, outfit: look.outfitColor, shoes });
+    if (!vrm || !rig) return;
+    const { colors } = rig.apply(devOutfitOverride() ?? outfit);
+    const outfitColor = colors.outfit ?? STAND_IN_COLOUR;
+    const shoes = colors.shoes ?? `#${new THREE.Color(outfitColor).multiplyScalar(0.45).getHexString()}`;
+    applyTints(vrm.scene, { skin: look.skinTone, hair: look.hairColor, outfit: outfitColor, shoes });
+    rig.refreshMakeup();
+    publishRendered(rig, rig.rendered);
     invalidate();
-  }, [vrm, look.skinTone, look.hairColor, look.outfitColor, invalidate]);
+  }, [vrm, rig, outfit, look.skinTone, look.hairColor, invalidate]);
 
   useEffect(() => {
     if (!vrm || !reflectable) return;
@@ -180,7 +205,7 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
         {vrm && (
           <>
             <primitive object={vrm.scene} />
-            <Accessories vrm={vrm} look={look} m={m} />
+            <Accessories vrm={vrm} worn={worn} m={m} />
             <HeldProps vrm={vrm} m={m} bookRef={book} tabletRef={tablet} />
           </>
         )}

@@ -5,14 +5,14 @@ const none: MilestoneStats = { modulesVisited: [], daysActive: [], interactions:
 
 describe('look parsing', () => {
   it('keeps valid values', () => {
-    const look = { ...DEFAULT_LOOK, hair: 'sleek-bun', jewelry: ['gold-hoops', 'scorpio-pendant'] };
+    const look = { ...DEFAULT_LOOK, hairColor: '#bfa2e8', pose: 'cute' };
     expect(parseLook(look)).toEqual(look);
   });
 
   it('replaces unknown or tampered values with defaults', () => {
-    expect(parseLook({ hair: 'mohawk', outfitColor: 'red', jewelry: ['x', 'gold-hoops', 'gold-hoops'] })).toEqual({
+    expect(parseLook({ hairColor: 'green', pose: 'dab', outfitColor: 'red', environment: 'plum-studio' })).toEqual({
       ...DEFAULT_LOOK,
-      jewelry: ['gold-hoops'],
+      environment: 'plum-studio',
     });
     expect(parseLook(null)).toEqual(DEFAULT_LOOK);
   });
