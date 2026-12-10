@@ -7,3 +7,7 @@ coverage
 test-results
 playwright-report
 *.tsbuildinfo
+
+# AI-generated wardrobe designs and assets stay local (see docs/plan, decision 3)
+wardrobe-private/
+public/wardrobe-local/

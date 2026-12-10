@@ -1,0 +1,436 @@
+# ORCA: personal world, fashion studio and desktop companion
+
+Status: approved 2026-12-10 (see section 8 for the decisions). Phase 1 in progress.
+
+ORCA is extended in three directions:
+- the 3D room becomes a pastel fashion atelier with a runway;
+- the wardrobe becomes a real try-on system with wearable 3D items;
+- the same character becomes a desktop companion on Linux that you can talk to.
+
+Everything that works today stays. Each phase ends with tests, a regression run, an architecture decision record (ADR) in `docs/adr/`, and a written list of limitations.
+
+Every claim below is labelled **measured** (checked on this machine or in this repo), **inferred** (from documentation or experience, not yet proven here) or **unknown** (needs a spike).
+
+---
+
+## 1. Findings
+
+### 1.1 Current project
+
+| Area | What exists today | Evidence |
+|---|---|---|
+| Stack | Vite 7, React 19, TypeScript 5.9 strict, React Router 7, zustand 5, three 0.180, @react-three/fiber 9, @react-three/drei 10, @pixiv/three-vrm 3 | measured, `package.json` |
+| Backend / API | None. A pure client-side app. | measured |
+| Authentication | None. | measured |
+| Persistence | `localStorage` through `src/platform/storage.ts` (`safeLocalStorage`, `jsonStorage`). Keys: `orca.activity.v1`, `orca.muse.v1`, `orca.me.v1`, `orca.diary.v1`, `orca.dreams.v1`, `orca.notifications.v1` | measured |
+| Rendering | One shared WebGL canvas, scissored into `MuseView`s through drei `<View>`. Quality tiers (`low`/`medium`/`high`) with software-renderer detection, a frame cap and reduced-motion support | measured |
+| Character | VRoid sample "Victoria Rubin", VRM **0.x**, 8.8 MB. Its licence allows redistribution, modification and commercial use, with no credit required. | measured, embedded VRM meta |
+| Rig | 54 VRM humanoid bones, 166 joints per skin, 16 spring-bone groups (hair physics, updated each frame), 12 collider groups | measured |
+| Expressions | `a i u e o` (usable for lip sync), `blink`, `blink_l`, `blink_r`, `joy`, `fun`, `sorrow`, `angry` | measured |
+| Mesh layout | `Face`, `Hair001`, and a `Body` mesh with 7 primitives: skin ×4, `Onepice_01_CLOTH`, `Shoes_01_CLOTH`, `HairBack`. **The dress and the shoes are separate primitives, so they can be toggled independently. There is no top/bottom split.** | measured |
+| Animation | Procedural pose functions on a 17-joint abstract rig (`poses.ts`), retargeted onto VRM bones (`vrm/retarget.ts`). No clip or AnimationMixer layer. | measured |
+| Wardrobe today | Recolouring only: skin, hair, outfit and shoes are tinted at runtime. Six bone-mounted accessories are built in code: pendant, hoops, cuffs, handbag, sunglasses, star halo. Outfit, hairstyle and shoe *shapes* are hidden in the UI because the model can't swap them (`CHARACTER.swappable`). | measured |
+| Room | `WorldScene.tsx`: 7 components (Constellation, StarField, StarOrb, Lamp, Plant, Vanity, WorldScene) and 3 environments (midnight loft, plum studio, celestial terrace). It reads as sparse and dark. | measured |
+| Engine | Pure state machine over 9 states: idle, greeting, exploring, working, reading, interacting, celebrating, notification, thinking. Exhaustive `intentFor` mapping from an `ActivityEvent` union. | measured |
+| Tests | 15 unit-test files with 84 tests, plus 9 Playwright e2e tests on system Chrome with SwiftShader | measured |
+
+### 1.2 This machine
+
+| Fact | Value | Consequence |
+|---|---|---|
+| OS | Ubuntu 26.04.1 LTS, kernel 7.0 | measured |
+| Desktop | GNOME Shell 50.1, **Wayland** session | Wayland limits always-on-top and global key grabs (see 3.4) |
+| Tray | `ubuntu-appindicators` extension enabled | A tray icon works (inferred) |
+| Portals | `org.freedesktop.portal.GlobalShortcuts` v1, `Background`, `Notification`, `Inhibit` all present | Global shortcuts are possible through the portal (inferred; to be proven in the Phase 3 spike) |
+| GPU | Intel Lunar Lake, Arc 130V/140V | Real-time shadows and reflections are affordable at the high tier (inferred) |
+| CPU / RAM | 8 cores; 14 GiB RAM with about **4 GiB free** at the time of checking | A local LLM (5 GB or more) is not practical. Local speech models (a few hundred MB) are. |
+| Audio | PipeWire; built-in digital microphone; speakers | Voice input is available |
+| Toolchains | Node 22.22, npm 9, rustc and cargo, WebKitGTK 4.1 2.52.6 | Both Electron and Tauri are buildable |
+| Sandbox | `kernel.apparmor_restrict_unprivileged_userns = 1` | Electron's sandbox needs an AppArmor profile (a one-time `sudo` step you run), or `--no-sandbox` in development only |
+| Missing | Blender, Ollama | Asset authoring needs Blender (free, native) or VRoid Studio |
+
+### 1.3 Rules carried forward from the original ORCA spec
+
+- No backend changes, no invented endpoints, no fake activity.
+- No inferring productivity. ORCA reacts to what you tell it and to events you trigger, never to surveillance. Mood guessing is now allowed, but only from conversation and always shown openly (decision 4 in section 8).
+- No exposure of patient or clinical information, and no rewards based on clinical work. This matters for context awareness: window titles can contain names, so ORCA never reads them.
+- The web app keeps working on its own (`npm run dev`) for people who fork it from GitHub.
+
+---
+
+## 2. Target architecture
+
+### 2.1 Boundaries
+
+```
+┌──────────────────────── Renderer (React, existing src/) ──────────────────────────┐
+│  world/        3D environment: atelier, runway, props, camera director            │
+│  avatar/       character + animation: VRM, pose layer, clip layer, engine         │
+│  wardrobe/     catalog schema, outfit resolver, closet store, try-on UI           │
+│  companion/    companion window UI (compact / expanded), chat + voice UI          │
+│  modules/      Me, Diary, Dreams, Inbox (unchanged)                               │
+│  platform/     Platform interface → web.ts (localStorage) | desktop.ts (IPC)      │
+└───────────────▲───────────────────────────────────────────────────────────────────┘
+                │ typed IPC (shared/ipc.ts), contextIsolation, no Node in renderer
+┌───────────────┴──────────── Electron main (desktop/) ────────────────────────────┐
+│  shell/        app lifecycle, windows, tray, shortcuts, autostart, single instance│
+│  state/        single writer for shared state; broadcasts changes to windows      │
+│  reminders/    scheduler + desktop notifications (works with all windows closed) │
+│  assistant/    ConversationEngine, Claude provider, tools, persona, memory        │
+│  context/      opt-in context modes and focused-app category                      │
+│  storage/      SQLite file in ~/.local/share/orca (conversations, memory, ...)   │
+└───────────────▲───────────────────────────────────────────────────────────────────┘
+                │ MessagePort (audio frames, transcripts, TTS audio)
+┌───────────────┴──── Utility process voice/ (only alive while voice is on) ───────┐
+│  VAD → optional wake word → speech-to-text ;  text-to-speech                     │
+└───────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **One identity by construction.** The companion is not a second app. It is a second window that loads the same renderer bundle at `/companion`. It reads the same stores, uses the same VRM and the same engine. That is why most of your Phase 6 moves into Phase 4.
+- **The web build stays.** `src/platform` already isolates storage. It grows into a `Platform` interface (storage, notifications, voice availability, open-window). In a browser every desktop-only capability reports "unavailable", and the UI hides those controls.
+
+### 2.2 Shared state: one writer
+
+Two windows writing the same `localStorage` key lose each other's updates. A full-state write is last-writer-wins. Shared state gets a single owner, the main process:
+
+| State | Owner | How windows see it |
+|---|---|---|
+| Activity history (append-heavy) | main | Windows send `ActivityEvent`s. Main runs the existing pure `reduceHistory` and broadcasts the new snapshot. |
+| Look, closet, profile, diary, dreams | main | Windows write through IPC. Main persists, then broadcasts `changed(key)`, and the other windows rehydrate. |
+| Conversation, memory, reminders | main (SQLite) | Windows subscribe. Writes happen only through IPC commands. |
+| Engine state (what she is doing) | each window, derived | Every window runs the same pure `step()` over the same broadcast event stream, so they agree. |
+
+In the browser build the adapter is plain `localStorage`, exactly as today.
+
+### 2.3 Wardrobe data model
+
+```ts
+type SlotId =
+  | 'base' | 'top' | 'bottom' | 'dress' | 'outerwear' | 'legwear' | 'shoes'
+  | 'bag' | 'necklace' | 'earrings' | 'bracelet' | 'watch' | 'eyewear' | 'hat'
+  | 'hair' | 'makeup-lips' | 'makeup-cheeks' | 'makeup-eyes';
+
+type Category = 'dresses' | 'mini-dresses' | 'evening-gowns' | 'casual' | 'streetwear'
+  | 'office' | 'crop-tops' | 'shirts-blouses' | 'jeans-trousers' | 'skirts' | 'shorts'
+  | 'jackets-coats' | 'hoodies' | 'matching-sets' | 'sportswear' | 'sleepwear'
+  | 'swimwear' | 'traditional' | 'sneakers' | 'boots' | 'heels' | 'flats' | 'bags'
+  | 'jewelry' | 'watches' | 'sunglasses' | 'hats' | 'hairstyles' | 'makeup';
+
+type Aesthetic = 'old-money' | 'coquette' | 'streetwear' | 'y2k' | 'minimalist' | 'elegant'
+  | 'soft-girl' | 'baddie' | 'casual-chic' | 'corporate-chic' | 'athleisure' | 'romantic';
+
+type BodyRegion = 'chest' | 'belly' | 'hips' | 'upper-arm' | 'forearm'
+  | 'thigh' | 'knee' | 'calf' | 'foot';
+
+type ItemAsset =
+  | { kind: 'skinned'; url: string; hides: BodyRegion[] }            // garment bound to the VRoid skeleton
+  | { kind: 'rigid'; url: string; bone: VRMHumanBoneName; offset: Transform } // jewelry, hats, glasses, bags
+  | { kind: 'hair'; url: string }                                    // hair mesh + spring-bone groups
+  | { kind: 'face-layer'; texture: string };                         // makeup composited onto the face texture
+
+interface WardrobeItem {
+  id: ItemId; name: string; pack: PackId;
+  slot: SlotId;
+  covers?: SlotId[];                 // a dress covers top + bottom; a jumpsuit covers top + bottom + legwear
+  categories: Category[];
+  aesthetics: Aesthetic[];
+  asset: ItemAsset;
+  variants: { id: string; name: string; tint?: string; texture?: string }[];
+  licence: { name: string; credit?: string; redistributable: boolean };
+  unlock?: AchievementId;
+}
+
+type Outfit = Partial<Record<SlotId, { item: ItemId; variant: string }>>;
+
+interface Closet {
+  current: Outfit;
+  history: Outfit[];          // capped undo stack ("return to previous outfits")
+  saved: { id: string; name: string; outfit: Outfit; createdAt: number }[];
+  collections: { id: string; name: string; outfitIds: string[] }[];
+  favourites: ItemId[];
+}
+```
+
+- `wear(outfit, item)` and `remove(outfit, slot)` are pure functions. Conflicts are resolved by the `covers` table: putting on a dress clears the top and bottom, and putting on a top clears the dress. These functions get exhaustive unit tests.
+- **The base layer is always on.** A modest innerwear layer sits under everything and its slot can't be emptied. Removing items never leaves the avatar bare.
+- **Packs make it expandable without code changes.** `public/wardrobe/<pack>/manifest.json` plus `.glb` files. The manifest is parsed at the boundary: invalid entries are skipped with a warning, and the app never crashes. Adding clothing means adding a pack.
+- **Private packs.** Many store-bought VRoid items forbid redistribution. They go in `~/.local/share/orca/wardrobe/` (desktop) or `public/wardrobe-local/` (web, gitignored). They work locally and never reach GitHub.
+
+### 2.4 How clothing is actually worn (no fake images)
+
+1. **Skinned garments.** Every VRoid export shares the same skeleton names (`J_Bip_C_Hips`, ...). A garment GLB skinned to that skeleton is loaded, and its `SkinnedMesh` is re-bound to the live avatar's bones by name. It then deforms with every pose and animation. (inferred; proven in PR 2c)
+2. **Body hide masks.** To stop the body poking through clothes, the body material gets an alpha mask. It is the union of the `hides` regions of everything worn. VRoid bodies share one UV layout, so the region masks are painted once and reused. (inferred; proven in PR 2c)
+3. **Rigid items** (jewelry, watches, glasses, hats, bags) attach to a humanoid bone with an offset. Six of these already work today.
+4. **Hair** swaps the hair mesh together with its spring-bone groups, so the new hairstyle still moves.
+5. **Makeup** is a set of face-texture layers (lips, blush, eyeshadow, liner) composited on a canvas into the face material's map. VRoid faces share one UV layout.
+
+### 2.5 Asset pipeline (`tools/wardrobe/`)
+
+1. **Author** garments on the same base body, either in VRoid Studio or in Blender with the VRM Add-on for Blender (free, runs on Linux).
+2. **Extract.** `node tools/wardrobe/extract.mjs input.vrm --pack <name>` splits primitives by material (`*_CLOTH`, `*_HAIR`) into per-item GLBs. It keeps skin weights, drops unused bones, and writes manifest entries with the licence read from the VRM meta.
+3. **Validate.** Every bone must exist in the base skeleton. Triangle and texture budgets are enforced. A licence gate refuses to write non-redistributable items into `public/`.
+4. **Optimise.** Textures are downscaled with the existing `tools/optimize-vrm.mjs` logic. Meshes get meshopt compression.
+5. **Preview.** A dev-only `/dev/wardrobe` route shows each new item on the avatar in all poses, to catch clipping.
+
+### 2.6 Animation layers
+
+- **Pose layer** (exists): procedural idle, greeting, celebrating and so on, plus expressions.
+- **Clip layer** (new): `AnimationMixer` per VRM instance, playing VRMA clips through `@pixiv/three-vrm-animation`, crossfaded over the pose layer.
+- **Runway walk.** First version: a procedural catwalk cycle with hip sway and crossing steps, moving the root along the runway path. It needs no licence. If it looks robotic, it gets replaced by a VRMA clip with a compatible licence.
+- **New engine states:** `listening` and `talking`, added to the existing exhaustive union so the compiler flags every place that must handle them. `talking` drives the `a i u e o` mouth shapes from the TTS audio level (lip sync).
+
+### 2.7 Conversation engine
+
+- Runs in the Electron main process. The API credential never enters a renderer.
+- **Provider:** Claude through the official `@anthropic-ai/sdk`, model `claude-opus-5-5`.
+  - Streaming, so the first sentence can be spoken while the rest is still generating.
+  - `output_config.effort: "low"` for conversational turns, raised for "explain this error" style requests.
+  - Server-side refusal fallbacks (`fallbacks: "default"`, beta header `server-side-fallback-2026-07-01`) are on by default.
+  - The model is configurable in settings.
+- **Prompt caching.** The persona and tool definitions form a frozen prefix with `cache_control`. Per-turn context (time, your profile, the current mode) goes after it as mid-conversation system messages. Cache hits are verified through `usage.cache_read_input_tokens`.
+- **Cost estimate** (inferred): about $0.01 per spoken turn with a warm cache. Roughly a 3K-token cached prefix, 2K tokens of history and about 150 output tokens at $4 / $20 per million tokens, plus thinking tokens. To be measured in Phase 5.
+- **Loop.** A local Messages API tool loop rather than Anthropic Managed Agents. Managed Agents would host the loop and a container in Anthropic's cloud and keep session history there until deleted. Your requirement that history and memory stay local and under your control points to the local loop. Every tool here only touches local data, so a hosted sandbox adds nothing.
+- **Tools** (strict JSON schemas, executed in main, each mapped onto an existing store):
+  - reminders: `add_reminder`, `list_reminders`
+  - dreams: `add_dream`, `complete_dream`
+  - focus: `start_focus_session`
+  - wardrobe: `try_item`, `wear_saved_outfit`
+  - navigation: `open_world`
+  - memory: `remember`, `forget`
+- **Persona.** A versioned file, `desktop/assistant/persona.md`: warm, intelligent, playful, supportive, slightly witty. It never claims feelings it doesn't have and never diagnoses. It may guess your mood from what you say and checks the guess with you (decision 4), but never infers it from monitored activity.
+- **Memory.** Saved only through `remember`. Each save shows a visible "Remembered: … [Undo]" chip. A Memory page lists everything for viewing, editing and deleting, and has "pause memory" and "forget everything". Conversation history has a retention setting.
+
+### 2.8 Voice
+
+All speech processing is **local**. Only text goes to the model.
+
+| Step | Technology | Notes |
+|---|---|---|
+| Capture | `getUserMedia` in the companion renderer, with echo cancellation and noise suppression, through an AudioWorklet producing 16 kHz PCM | Device picker and level meter in settings |
+| Voice activity | Silero VAD via `sherpa-onnx-node` | Detects the end of speech; enables interruption |
+| Wake word (optional) | sherpa-onnx keyword spotter with "hey orca" as an open-vocabulary keyword (no training) | Off by default. Accuracy unknown, measured in Phase 5. |
+| Push-to-talk | GlobalShortcuts portal press/release, with click-to-talk in the companion as fallback | |
+| Speech to text | sherpa-onnx with Moonshine or Whisper, picked by measured latency and accuracy on this CPU | Models downloaded on first use, with your consent and the size shown |
+| Text to speech | Kokoro-82M (Apache-2.0) via sherpa-onnx, one fixed voice as ORCA's voice | Rate and voice in settings |
+| Interruption | VAD stays live while ORCA speaks. Speech stops playback and aborts the model stream (`AbortController`). | |
+| Playback | In the renderer, so the avatar lip-syncs from the same audio (`AnalyserNode`) | |
+
+Latency to first audio is estimated at 2–3.5 s (inferred), measured in Phase 5.
+
+---
+
+## 3. Key decisions
+
+### 3.1 Electron, not Tauri (recommended)
+
+| Criterion | Electron | Tauri 2 |
+|---|---|---|
+| Engine | Chromium, the same engine the app is tested on. WebGL2 through ANGLE. | WebKitGTK 2.52, with weaker WebGL performance and compatibility on Linux and no WebGPU. A risk to the VRM rendering, which is the core of ORCA. (inferred) |
+| Language | TypeScript end to end, matching the repo and forkers | Rust backend, a second language for contributors |
+| Global shortcuts on Wayland | GlobalShortcuts portal support (to be proven) | Global-shortcut plugin relies on X11 grabs (inferred) |
+| Microphone | `getUserMedia` with WebRTC echo cancellation, well trodden | Works, but needs custom permission plumbing (inferred) |
+| Footprint | About 100 MB on disk, about 200–300 MB RAM (inferred) | About 10 MB, lower RAM |
+| Native speech | `sherpa-onnx-node` in a utility process | Rust crates, arguably cleaner |
+| e2e testing | Playwright drives Electron directly | WebDriver, more setup |
+
+Electron wins because the 3D character is the product and must render the same as it does today. Its memory cost is contained:
+- the full window is destroyed when closed;
+- the companion renders small, at the low tier, on demand;
+- the voice process exits when voice is off.
+
+### 3.2 Wayland strategy (spike in Phase 3)
+
+GNOME on Wayland gives apps no way to keep a window above others, and X11 key grabs don't work across Wayland apps. Phase 3 tests three options on this machine and records the result in an ADR:
+- **A.** Native Wayland, with the GlobalShortcuts portal for the hotkey. The companion can't force always-on-top.
+- **B.** XWayland (`--ozone-platform=x11`) with `setAlwaysOnTop`. Global hotkeys then only fire while ORCA is focused.
+- **C.** Either of the above, plus an `orca --toggle` command bound to a GNOME custom shortcut. This works on every desktop. Creating the shortcut changes a GNOME setting, so ORCA asks before doing it.
+
+If none gives a reliable floating companion, a small auditable GNOME Shell extension (`make_above()` on the ORCA window) is the fallback. You would install it yourself.
+
+### 3.3 Context awareness: three levels, all opt-in
+
+| Level | What ORCA knows | How | Default |
+|---|---|---|---|
+| 0. Modes | What you tell it: Coding, Studying, Working or Relaxing | Tray, companion or voice | On |
+| 1. App category | The focused app's category (code, terminal, browser, documents), from the app id only | A ~60-line GNOME Shell extension exposing the focused app id over D-Bus, installed by you | Off |
+| 2. Explicit content | Only what you hand it: pasted text, or a "send selection to ORCA" command in a VS Code extension | Per request | n/a |
+
+ORCA never reads window titles, keystrokes, the clipboard or screenshots. A privacy panel shows the last 20 context events, with pause and disable controls. The app category never leaves the machine unless you are talking to ORCA, and then only as a word such as "coding".
+
+"Encourage me when I'm struggling" triggers on what you say ("I'm stuck"), on a mood ORCA guesses from the conversation and checks with you, or on a focus session *you* started running long. It never triggers on monitored activity. Check-ins are rate-limited: at most 2 a day by default, with quiet hours and snooze.
+
+### 3.4 Desktop integration details
+
+- **Single instance.** A second launch, or `orca --toggle`, toggles the companion.
+- **Tray menu:** Show companion, Open world, Start/stop listening, Pause awareness, Settings, Quit.
+- **Startup on login.** Writes or removes `~/.config/autostart/orca.desktop` (the XDG autostart spec). Electron's `setLoginItemSettings` does not support Linux.
+- **Background.** Closing the world window destroys it. The main process stays alive in the tray, running reminders.
+- **Notifications.** Electron `Notification` goes to the freedesktop notification service. Reminders are persisted, and re-checked after suspend and resume.
+- **Security.**
+  - `contextIsolation` and `sandbox` on, `nodeIntegration` off.
+  - The preload script exposes a typed `window.orca` and nothing else.
+  - A custom `app://` protocol and a strict CSP.
+  - The permission handler grants only audio capture (while voice is on) and notifications.
+  - The API key is stored in the OS keyring through `safeStorage` (libsecret), never in `localStorage`.
+  - No root, no input monitoring, no screen capture.
+- **Packaging.** `electron-builder` produces a `.deb` (primary on Ubuntu, ships the AppArmor profile) and an AppImage (secondary).
+
+---
+
+## 4. Phases
+
+Each phase lists its pull requests in landing order. Every PR records what it depends on, the files it touches, the change, what you see, and its verification:
+- **unit:** vitest;
+- **live:** Playwright on the real surface, with a concrete scenario and pass condition;
+- **perf:** a frame-time probe (`scripts/perf.mjs`, added in 1a, since none is committed today), compared against a baseline measured on `main` first.
+
+Interaction changes wait for your review.
+
+### Phase 1: Pastel atelier and runway
+
+Dependencies: none new. drei 10 already ships `CameraControls`, `MeshReflectorMaterial`, `ContactShadows` and `Lightformer`.
+
+- [ ] **1a. Palette and environment registry.** Files: `world/palettes.ts`, `WorldScene.tsx`, `catalog.ts`. A typed palette table (pastel pink, lavender, baby blue, cream, peach, lilac, white) and a new default environment, `pastel-atelier`. The three existing environments stay selectable. Live: the world renders in pastels, and switching back to Plum studio still works.
+- [ ] **1b. Room zones and props.** Runway, wardrobe wall, vanity with mirror, full-length mirrors, shoe and bag shelves, lounge corner (sofa, rug, plants, fairy lights), and a window with sky.
+  - Props are built procedurally where simple, otherwise from **CC0** GLB furniture (Kenney / Quaternius / Poly Haven) recoloured from the palette.
+  - Each asset is listed in `public/models/CREDITS.md`.
+  - Live: screenshots of each zone. Perf: frame time at each tier is within the budget set in 1c.
+- [ ] **1c. Lighting, shadows, reflections by tier.**
+  - High: soft shadow-casting key lights, contact shadows, a reflective runway floor and true mirror reflections.
+  - Medium: contact shadows and a cheaper floor.
+  - Low (and SwiftShader e2e): no dynamic shadows or reflections.
+  - Perf: baseline first, then a target of 50 fps or more at high tier at 1280×800 on this GPU.
+- [ ] **1d. Camera director.** Presets for front, ¾, side, back, face close-up and shoes, plus runway follow. Smooth transitions, orbit and zoom with limits, and keyboard access. Live: each preset button moves the camera, and orbit and zoom stay in range.
+- [ ] **1e. Runway mode.** Procedural catwalk walk with root motion along the runway, pose at the end, turn, walk back. Fashion-show lighting cue. "Next look" changes the outfit at the end of the runway with a crossfade. Respects reduced motion (cuts instead of walking). Unit: the walk cycle stays bounded. Live: runway mode completes a loop.
+- [ ] **1f. In-world UI restyle.** Mirror, wardrobe and timeline panels move to the pastel tokens, with the same accessibility checks (contrast, focus, 360 px). Live: the existing e2e suite passes.
+
+### Phase 2: Wardrobe and real try-on
+
+Dependencies: `@gltf-transform/core` and extensions (MIT, dev only, pipeline), and `@pixiv/three-vrm-animation` (MIT, clip layer).
+
+- [ ] **2a. Wardrobe model.** `src/wardrobe/{types,resolver,closet}.ts`. Unit: every slot-conflict rule, undo history cap, saved outfits, collections, and favourites persist and migrate from `orca.muse.v1`.
+- [ ] **2b. Packs and manifest parsing.** Bad entries are skipped and good ones load. Unit: malformed manifests.
+- [ ] **2c. Skinned attachment and body masks (spike first).**
+  - The spike splits the stand-in's dress and shoes into the `dress` and `shoes` slots.
+  - **unknown:** whether VRoid kept the body triangles under the dress. That decides whether masks or a base layer cover it.
+  - Live: take the dress off and put it back, with no poke-through in 6 poses (screenshots).
+- [ ] **2d. Try-on UI.**
+  - Categories and aesthetic filters, click to wear, and remove a single item.
+  - Undo and redo, save outfit, collections, favourites.
+  - **Compare:** two avatars side by side in two views of the one canvas.
+  - Live: wear, remove, save, compare and undo scenarios.
+- [ ] **2e. Extraction pipeline and licence gate.** `tools/wardrobe/*`, `docs/WARDROBE-ASSETS.md`. Unit: a non-redistributable item can't be written into `public/`.
+- [ ] **2f. Makeup layers.** Lips, blush, eyeshadow, liner, each with colour variants. Live: a close-up screenshot shows each layer.
+- [ ] **2g. Hair swap with spring bones.** Live: a swapped hairstyle still sways while walking.
+- [ ] **2h. First packs.** Only real, redistributable items:
+  - the stand-in's dress, shoes and hair, with variants;
+  - the six existing accessories migrated into packs;
+  - makeup;
+  - items from other VRoid sample models **if** their embedded licence allows redistribution, checked per file.
+
+  **Honest limit:** the 29 categories × 12 aesthetics you listed need dozens to hundreds of authored garments. The system and pipeline make each one a drop-in pack, but producing them is asset work, not code (see decision 3 below).
+
+### Phase 3: Desktop architecture spike and shell
+
+Dependencies: `electron` (MIT) and `electron-builder` (MIT, dev).
+
+- [ ] **3a. Spike.** Run the existing app in Electron on this machine. Test Wayland options A/B/C, tray, notification, GlobalShortcuts portal, `node:sqlite` availability in Electron's Node, AppArmor and sandbox behaviour, and idle RAM. Output: `docs/adr/0001-desktop-shell.md` with the measured results.
+- [ ] **3b. Shell.** `desktop/` main and preload, `app://` protocol, single instance, tray, world window, autostart toggle, `.deb` build. The `Platform` interface lands in `src/platform/`. Live: Playwright `_electron` launches the app and the world renders. The web build and its e2e still pass unchanged.
+
+### Phase 4: Floating companion and shared state (includes most of your Phase 6)
+
+- [ ] **4a. Single-writer state.** `desktop/state/`, `src/platform/desktop.ts`. Activity history becomes event-sourced in main, and stores write through IPC. Live: change the outfit in the world window and the companion shows it within one frame of the broadcast.
+- [ ] **4b. Companion window.** Frameless, transparent, compact (avatar plus bubble) or expanded (chat). Draggable, remembers its position, uses the Wayland strategy chosen in 3a. Live: `orca --toggle` shows and hides it, and it stays visible over another app (manual check on GNOME, because no automated tool sees other apps' windows).
+- [ ] **4c. Global shortcut, reminders and notifications.** Reminders fire with every window closed. Live: create a reminder for one minute ahead, close all windows, and the notification appears.
+
+### Phase 5: Voice and conversation
+
+Dependencies: `@anthropic-ai/sdk` (MIT) and `sherpa-onnx-node` (Apache-2.0, prebuilt native). Models are downloaded on first use only after you approve each download, with its size shown. Sizes are approximate, to be confirmed:
+
+| Model | Purpose | Approx. size |
+|---|---|---|
+| Silero VAD | voice activity | ~2 MB |
+| Keyword spotter | wake word | ~15 MB |
+| Moonshine or Whisper (small/base) | speech to text | ~100–500 MB |
+| Kokoro | text to speech | ~100–330 MB |
+
+- [ ] **5a. ConversationEngine with the Claude provider.** Text chat in the companion, streaming, persona, prompt caching, and local history in SQLite. Unit: the tool loop with a fake provider. Live: a three-turn chat persists across a restart. Perf: time to first token and cache-hit rate logged.
+- [ ] **5b. Voice process.** VAD, speech to text and text to speech, plus push-to-talk. Measure the latency of each stage on this CPU before choosing models.
+- [ ] **5c. Interruption, wake word and voice settings.**
+
+### Phase 6: Character presence
+
+- [ ] **6a. Listening and talking states, and lip sync from TTS audio.** Thinking while the model works, celebrating on completed dreams.
+- [ ] **6b. Conversation shown in both windows.** "Show me my room" opens the world.
+
+### Phase 7: Context, memory, reminders, focus
+
+- [ ] **7a. Modes (level 0) and the privacy panel.**
+- [ ] **7b. Memory page.** View, edit, delete, pause, forget all.
+- [ ] **7c. Focus sessions and gentle check-ins.** Rate-limited, quiet hours, snooze.
+- [ ] **7d. Optional GNOME extension for app category (level 1).** Shipped as source for you to review and install.
+- [ ] **7e. Optional VS Code "send selection to ORCA" extension (level 2).**
+
+---
+
+## 5. Dependencies summary
+
+| Phase | Package | Licence | Why |
+|---|---|---|---|
+| 1 | none | n/a | drei already covers what's needed |
+| 2 | `@pixiv/three-vrm-animation` | MIT | VRMA clips (runway walk, gestures) |
+| 2 | `@gltf-transform/core`, `@gltf-transform/extensions` (dev) | MIT | Wardrobe pipeline |
+| 3 | `electron`, `electron-builder` (dev) | MIT | Desktop shell and packaging |
+| 5 | `@anthropic-ai/sdk` | MIT | Conversation engine |
+| 5 | `sherpa-onnx-node` | Apache-2.0 | Local VAD, wake word, speech to text, text to speech |
+| 5 | SQLite | n/a | `node:sqlite` built into Electron's Node if 3a confirms it, otherwise `better-sqlite3` |
+
+Deliberately not used:
+- a local LLM / Ollama (RAM);
+- Porcupine (proprietary key);
+- Mixamo animations (their terms forbid redistributing the files in a public repo);
+- zod (hand-written parsers, as the repo already does).
+
+## 6. Risks and unknowns
+
+| Risk | Status | Plan |
+|---|---|---|
+| Floating always-on-top companion and global hotkey on GNOME Wayland | unknown | Spike 3a, with options A/B/C and the extension fallback |
+| Body triangles under the stand-in's dress | unknown | Spike 2c |
+| Garment volume for 29 categories | known gap | Pipeline plus decision 3 |
+| Procedural catwalk quality | unknown | Ship it, judge it, swap in a clip if needed |
+| Speech latency and accuracy on this CPU | unknown | Measure in 5b before choosing models |
+| RAM (about 4 GiB free) | inferred tight | Destroy closed windows, lazy voice process, measure idle RAM in 3a |
+| Electron sandbox and AppArmor | measured restriction | `.deb` ships the profile; you run one `sudo` step for development |
+
+## 7. Setting up Claude access (Phase 5, when we get there)
+
+ORCA's conversation engine uses the zero-argument SDK client, which picks up your credentials automatically:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY
+```
+
+`ant auth login` signs in to a Claude Console account (separate from claude.ai). If Claude Code ever warns that its own `/login` is expiring or has ended, run `/login` there first. Otherwise Claude Code can switch to this sign-in without asking, which sends the conversation so far to the Console organization and bills it.
+
+The packaged app also accepts an API key entered in Settings, stored in the OS keyring.
+
+## 8. Decisions (made 2026-12-10)
+
+1. **Cloud model for conversation: approved.** Conversation text goes to Claude (`claude-opus-5-5`). Audio stays local.
+2. **Conversation loop runs locally: approved.** Messages API tool loop in the Electron main process, history in local SQLite. No Managed Agents.
+3. **Garments are generated by the AI and kept off GitHub.**
+   - The *generator* is generic tooling and stays public in `tools/wardrobe/`, so forkers can use it. It builds garments as offset shells of the base body (copying its skin weights) and procedural skirts and gowns weighted between hips and legs, with procedural fabric textures.
+   - The garment *designs* (recipe files) and every generated `.glb` live in `wardrobe-private/`, which is gitignored.
+   - A fresh clone has no generated clothes. The app falls back to the stand-in's built-in dress.
+   - The licence gate from 2.5 still applies to anything placed in `public/`.
+4. **Mood guessing: allowed, replacing the original "no emotion inference" rule.** Boundaries:
+   - Guesses come only from what you say to ORCA (words and, later, tone of voice in a conversation you started). Never from activity monitoring, typing speed or app usage.
+   - A guess is stated openly ("you sound a bit drained, am I right?") so you can correct it. It is never silently acted on.
+   - Guesses are stored only as memories you can see and delete (2.7), and only while memory is on.
+   - A "mood guesses" switch in Settings turns it off entirely.
+   - The "no productivity inference" and clinical-information rules stay.
+5. **Electron: approved.**
+6. **Defaults.**
+   - Greeting at startup: **on**.
+   - Check-ins: on, limited to 2 a day, with quiet hours and snooze (recommended default, unchanged).
