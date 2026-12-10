@@ -156,3 +156,26 @@ test('the environment switch swaps rooms; the runway belongs to the atelier', as
   await rooms.getByRole('button', { name: 'Pastel atelier' }).click();
   await expect(page.getByRole('button', { name: 'Runway', exact: true })).toBeVisible();
 });
+
+test('on desktop the stage controls are painted above the WebGL canvas', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/muse');
+  await page.getByRole('group', { name: 'Camera angle' }).waitFor();
+  // The canvas ignores pointer events, so clicks reach hidden buttons too. Make it hittable to test paint order.
+  await page.locator('canvas').evaluate((c) => ((c as HTMLElement).style.pointerEvents = 'auto'));
+  const targets = [
+    page.getByRole('group', { name: 'Camera angle' }).getByRole('button', { name: 'Front' }),
+    page.getByRole('group', { name: 'Runway' }).getByRole('button'),
+    page.getByRole('button', { name: 'Zoom in' }),
+    page.getByRole('status'),
+  ];
+  for (const t of targets) {
+    await expect(t).toBeVisible();
+    const hit = await t.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!top && el.contains(top);
+    });
+    expect(hit, 'control is covered by the canvas').toBe(true);
+  }
+});

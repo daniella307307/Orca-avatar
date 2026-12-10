@@ -19,10 +19,17 @@
 .title em { padding-right: 0.15em; font-style: italic; background: linear-gradient(90deg, var(--accent-2), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sub { color: var(--text-muted); margin: 4px 0 0; }
 
-.stage {
-  grid-area: stage; position: sticky; top: var(--gutter); align-self: start; height: clamp(420px, calc(100dvh - 170px), 820px); border-radius: var(--radius-lg); overflow: hidden;
-  border: 2px solid var(--card-edge); box-shadow: var(--shadow); background: var(--sky);
+/*
+ * The WebGL canvas is one fixed layer at --z-muse-canvas, shared by every view. A sticky box is a
+ * stacking context, so chrome inside a stage that stacks below the canvas is painted under it too.
+ * So the stage itself sits at chrome level and stays transparent (the canvas shows through its view
+ * area), while the sky, border and shadow live on a backdrop that stacks below the canvas.
+ */
+.stage, .stageBackdrop {
+  grid-area: stage; position: sticky; top: var(--gutter); align-self: start; height: clamp(420px, calc(100dvh - 170px), 820px); border-radius: var(--radius-lg);
 }
+.stage { z-index: var(--z-muse-chrome); overflow: hidden; }
+.stageBackdrop { border: 2px solid var(--card-edge); box-shadow: var(--shadow); background: var(--sky); pointer-events: none; }
 .stage:focus-visible { outline-offset: -4px; }
 .stageView { position: absolute; inset: 0; touch-action: none; }
 .stageHud {
@@ -95,7 +102,7 @@
 
 @media (max-width: 960px) {
   .world { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'stage' 'side'; }
-  .stage { position: relative; top: auto; height: 68dvh; min-height: 420px; }
+  .stage, .stageBackdrop { position: relative; top: auto; height: 68dvh; min-height: 420px; }
   .hint { display: none; }
 }
 @media (max-width: 480px) {

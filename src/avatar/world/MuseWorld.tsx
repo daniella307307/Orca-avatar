@@ -56,6 +56,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
         </div>
       </header>
 
+      <div className={s.stageBackdrop} aria-hidden />
       <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`} data-show={showPhase} tabIndex={webgl ? 0 : undefined} onKeyDown={onStageKey}>
         <div className={s.stageView} data-muse-stage>
           {webgl ? (
