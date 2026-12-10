@@ -44,7 +44,7 @@ try {
   if (env) await page.getByRole('button', { name: env }).click();
   await page.waitForTimeout(wait);
   if (preset) { await page.getByRole('button', { name: preset }).click(); await page.waitForTimeout(wait / 2); }
-  if (runway) { await page.getByRole('button', { name: /runway/i }).first().click(); await page.waitForTimeout(runway); }
+  if (runway) { await page.getByRole('button', { name: /^runway$/i }).click(); await page.waitForTimeout(runway); }
   mkdirSync(path.join(root, '.shots'), { recursive: true });
   const file = path.join(root, '.shots', `${name}-${tier}-${w}x${h}.png`);
   if (stage) await page.locator('section[aria-label*="world"]').screenshot({ path: file });

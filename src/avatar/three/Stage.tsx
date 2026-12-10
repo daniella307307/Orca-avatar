@@ -6,6 +6,7 @@ import { MeshBasicMaterial, NeutralToneMapping, NoBlending, PerspectiveCamera as
 import { activityBus } from '../../activity/bus';
 import { useMusePreferences } from '../customization/preferences';
 import { detectQuality, usePageVisible, usePrefersReducedMotion, type QualitySettings } from './capabilities';
+import type { ShowSampler } from '../world/runwayShow';
 import { MuseVrm } from './vrm/MuseVrm';
 import { useDisposable } from './useDisposable';
 import { useViewRegistry } from './viewRegistry';
@@ -119,13 +120,15 @@ export interface MuseViewProps {
   mask?: 'circle';
   /** Height of the surface she stands on. World rooms with a raised stage set this. */
   standY?: number;
+  /** Drives her along the runway while a show runs. World view only. */
+  performer?: ShowSampler;
 }
 
 /**
  * A DOM box that shows Muse. Mount as many as you like: they all share the
  * canvas above, the cached geometry and the same engine state.
  */
-export function MuseView({ framing, className, children, interactive = true, mask, standY = 0 }: MuseViewProps) {
+export function MuseView({ framing, className, children, interactive = true, mask, standY = 0, performer }: MuseViewProps) {
   const register = useViewRegistry((s) => s.register);
   const look = useMusePreferences((s) => s.look);
   const reducedMotion = usePrefersReducedMotion();
@@ -137,7 +140,7 @@ export function MuseView({ framing, className, children, interactive = true, mas
       <FramedCamera framing={framing} />
       {/* World rooms bring their own lights; thumbnails share the simple studio rig. */}
       {framing !== 'world' && <StudioLights />}
-      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} />
+      <MuseVrm look={look} reducedMotion={reducedMotion} sparkles={quality.sparkles} onSelect={onSelect} standY={standY} castShadow={framing === 'world' && quality.shadows === 'soft'} reflectable={framing === 'world' && quality.reflections !== 'none'} groundShadow={quality.shadows !== 'soft' || framing !== 'world'} performer={performer} />
       {children}
       {mask === 'circle' && <CircleMask />}
     </View>

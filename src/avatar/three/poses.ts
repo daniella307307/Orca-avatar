@@ -238,3 +238,75 @@ export function computePose({ state, style, t, clock, reducedMotion }: PoseInput
       };
   }
 }
+
+/*
+ * Catwalk gait. `phase` counts walk cycles (one cycle is two steps), so
+ * `walkPose(0.5)` is `walkPose(0)` with the legs swapped. Hips lead the
+ * forward leg, the chest answers against them, the swinging foot crosses the
+ * midline so steps land on one line, and the arms swing short and close.
+ * `intensity` blends from standing (0) to a full strut (1). Pure and
+ * periodic, so the runway show can drive it from elapsed time.
+ */
+const STRUT = {
+  hipSwing: 0.42,
+  kneeLift: 0.62,
+  cross: 0.1,
+  crossSwing: 0.09,
+  hipYaw: 0.16,
+  hipRoll: 0.08,
+  chestTwist: 0.11,
+  armSwing: 0.28,
+} as const;
+
+const lerpRotation = (a: Rotation | undefined, b: Rotation, k: number): Rotation => {
+  const [ax, ay, az] = a ?? ([0, 0, 0] as const);
+  return [ax + (b[0] - ax) * k, ay + (b[1] - ay) * k, az + (b[2] - az) * k];
+};
+
+/** One leg's joints at cycle angle `t` (radians), written for the left side. */
+function strutLeg(t: number) {
+  const swing = Math.sin(t);
+  const lift = Math.max(0, Math.cos(t));
+  return {
+    hip: [-STRUT.hipSwing * swing, 0, -STRUT.cross - STRUT.crossSwing * swing] as Rotation,
+    knee: [0.06 + STRUT.kneeLift * lift, 0, 0] as Rotation,
+    ankle: [0.14 * Math.sin(t + 0.9) - 0.1 * lift, 0, 0] as Rotation,
+  };
+}
+
+/** Pose for a point in the walk cycle. Never mutates, always the same for the same input. */
+export function walkPose(phase: number, intensity = 1): JointPose {
+  const k = Math.min(1, Math.max(0, intensity));
+  const t = phase * Math.PI * 2;
+  const left = strutLeg(t);
+  const right = strutLeg(t + Math.PI);
+  const sway = Math.sin(t);
+  const full: JointPose = {
+    hips: [0, STRUT.hipYaw * sway, STRUT.hipRoll * sway],
+    spine: [-0.02, 0, 0],
+    chest: [-0.03, -STRUT.chestTwist * sway, -0.04 * sway],
+    neck: [0, 0, 0],
+    head: [-0.05, 0.04 * sway, 0.02 * sway],
+    hipL: left.hip,
+    hipR: mirror(right.hip),
+    kneeL: left.knee,
+    kneeR: right.knee,
+    ankleL: left.ankle,
+    ankleR: right.ankle,
+    shoulderL: [STRUT.armSwing * sway + 0.05, 0, 0.14],
+    shoulderR: [-STRUT.armSwing * sway + 0.05, 0, -0.14],
+    elbowL: [-0.32 - 0.1 * Math.max(0, -sway), 0, 0],
+    elbowR: [-0.32 - 0.1 * Math.max(0, sway), 0, 0],
+    wristL: [0, 0, 0.1],
+    wristR: [0, 0, -0.1],
+  };
+  const out: { -readonly [J in Joint]?: Rotation } = {};
+  for (const joint of JOINTS) {
+    const target = full[joint];
+    if (target) out[joint] = lerpRotation(REST[joint], target, k);
+  }
+  return out;
+}
+
+/** Vertical bob of the pelvis in metres: two dips per cycle, one per footfall. */
+export const walkBob = (phase: number, intensity = 1): number => 0.014 * Math.min(1, Math.max(0, intensity)) * Math.abs(Math.cos(phase * Math.PI * 2));

@@ -15,3 +15,8 @@
 .btn:hover, .icon:hover { background: var(--accent-soft); }
 .btn[aria-pressed='true'] { background: var(--accent-strong); color: var(--on-accent); }
 .btn:focus-visible, .icon:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.show { background: var(--accent-strong); color: var(--on-accent); padding-inline: 16px; }
+.show:hover:not(:disabled) { background: var(--accent-strong); filter: brightness(1.06); }
+.show:disabled { cursor: default; opacity: 0.85; }
+.status { align-self: center; padding: 0 10px 0 4px; font-size: 13px; font-weight: 700; color: var(--text); min-width: 0; }
+.status:empty { display: none; }

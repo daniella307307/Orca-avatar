@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ModuleNames } from '../../activity/labels';
 import { useMusePreferences } from '../customization/preferences';
 import { useAvatarEngine } from '../engine/controller';
@@ -15,6 +15,7 @@ import { CameraBar } from './StageControls';
 import { WardrobePanel } from './Wardrobe';
 import { ENVIRONMENT_SCENES } from './environments';
 import { WorldScene } from './WorldScene';
+import { createShowSampler, useRunwayShow } from './runwayShow';
 
 type Tab = 'wardrobe' | 'activity' | 'milestones';
 const TABS: { id: Tab; label: string }[] = [
@@ -31,6 +32,8 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
   const reducedMotion = usePrefersReducedMotion();
   const nudge = useCameraDirector((c) => c.nudge);
   const webgl = hasWebGL();
+  const showPhase = useRunwayShow((r) => r.phase);
+  const sampler = useMemo(createShowSampler, []);
   // Arrow keys and +/- steer the camera when the stage itself has focus.
   const onStageKey = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
@@ -53,18 +56,18 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
         </div>
       </header>
 
-      <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`} tabIndex={webgl ? 0 : undefined} onKeyDown={onStageKey}>
+      <section className={s.stage} aria-label={`${twinName}’s world. Drag to look around, tap objects to play.`} data-show={showPhase} tabIndex={webgl ? 0 : undefined} onKeyDown={onStageKey}>
         <div className={s.stageView} data-muse-stage>
           {webgl ? (
-            <MuseView framing="world" standY={ENVIRONMENT_SCENES[environment].standY}>
-              <CameraDirector reducedMotion={reducedMotion} />
+            <MuseView framing="world" standY={ENVIRONMENT_SCENES[environment].standY} performer={sampler}>
+              <CameraDirector reducedMotion={reducedMotion} anchor={sampler.anchor} />
               <WorldScene environment={environment} onOpenWardrobe={() => setTab('wardrobe')} />
             </MuseView>
           ) : (
             <MuseSurface framing="world" />
           )}
         </div>
-        {webgl && <CameraBar />}
+        {webgl && <CameraBar showsRunway={environment === 'pastel-atelier'} />}
         <div className={s.stageHud} role="status">
           <span aria-hidden>✦</span> {STATE_LABELS[state]}
         </div>

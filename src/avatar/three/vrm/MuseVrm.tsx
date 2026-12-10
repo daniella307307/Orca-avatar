@@ -10,6 +10,8 @@ import { Accessories, GroundShadow, HeldProps } from '../accessories';
 import { usePropMaterials } from '../materials';
 import { liteSwap, reflectionLod } from '../reflectionLod';
 import { computePose, JOINTS, type Expression } from '../poses';
+import { showFrame } from '../../world/runway';
+import type { ShowSampler } from '../../world/runwayShow';
 import { disposeVrm, loadVrm } from './loadVrm';
 import { BONES, boneRotation } from './retarget';
 import { applyTints } from './tint';
@@ -27,6 +29,8 @@ export interface MuseVrmProps {
   groundShadow?: boolean;
   /** Draw cheap stand-in materials while a planar reflection pass is running. */
   reflectable?: boolean;
+  /** When a runway show is running, where she is and how she moves. */
+  performer?: ShowSampler;
 }
 
 const ZERO = [0, 0, 0] as const;
@@ -75,11 +79,13 @@ function useVrm(url: string): VRM | null {
  * render loop, so state changes never re-render React. The pose library is
  * authored once and retargeted onto whichever VRM `CHARACTER` points at.
  */
-export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0, castShadow = false, groundShadow = true, reflectable = false }: MuseVrmProps) {
+export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = true, onSelect, standY = 0, castShadow = false, groundShadow = true, reflectable = false, performer }: MuseVrmProps) {
   const vrm = useVrm(CHARACTER.modelUrl);
   const m = usePropMaterials(look.outfitColor);
   const invalidate = useThree((s) => s.invalidate);
+  const track = useRef<THREE.Group>(null);
   const root = useRef<THREE.Group>(null);
+  const yaw = useRef(0);
   const book = useRef<THREE.Group>(null);
   const tablet = useRef<THREE.Group>(null);
   const sparkle = useRef<THREE.Group>(null);
@@ -111,7 +117,8 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
     const c = clip.current;
     if (state !== c.state || token !== c.token) Object.assign(c, { state, token, start: now });
 
-    const frame = computePose({ state, style: look.pose, t: now - c.start, clock: now, reducedMotion });
+    const show = performer?.sample(now, reducedMotion) ?? null;
+    const frame = show ? showFrame(show, look.pose, now, reducedMotion) : computePose({ state, style: look.pose, t: now - c.start, clock: now, reducedMotion });
     const k = reducedMotion ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 9);
     const vrm0 = vrm.meta.metaVersion === '0';
 
@@ -122,8 +129,15 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
     }
     if (root.current) {
       root.current.position.y += (frame.lift - root.current.position.y) * k;
-      root.current.rotation.y = frame.turn;
+      // On the runway she faces her heading exactly; afterwards she swings back by the short way round.
+      if (show) yaw.current = show.yaw;
+      else {
+        const gap = Math.atan2(Math.sin(frame.turn - yaw.current), Math.cos(frame.turn - yaw.current));
+        yaw.current += gap * k;
+      }
+      root.current.rotation.y = yaw.current;
     }
+    if (track.current) track.current.position.set(show?.x ?? 0, 0, show?.z ?? 0);
 
     let blink = 0;
     if (now > c.nextBlink) {
@@ -161,6 +175,7 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
 
   return (
     <group position={[0, standY, 0]}>
+      <group ref={track}>
       <group ref={root} onClick={handleClick} onPointerOver={hover(true)} onPointerOut={hover(false)}>
         {vrm && (
           <>
@@ -176,6 +191,7 @@ export const MuseVrm = memo(function MuseVrm({ look, reducedMotion, sparkles = t
           <Sparkles count={40} scale={[1.2, 2, 1.2]} position={[0, 1, 0]} size={4} speed={0.6} color="#f3c9ff" />
         </group>
       )}
+      </group>
     </group>
   );
 });
