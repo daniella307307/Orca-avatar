@@ -1,4 +1,4 @@
-# ORCA ✦ you
+# ORCA you
 
 ORCA is a small, modular, whimsical app that is all about *you*, built with React and TypeScript. It comes with a full-body 3D anime digital twin (**Muse** until you rename her) who follows you around and reacts to what you actually do in it.
 
