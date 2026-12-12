@@ -8,7 +8,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1300,
   },
   test: {
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'desktop/src/**/*.test.ts'],
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test-setup.ts'],

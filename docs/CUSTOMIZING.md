@@ -105,3 +105,16 @@ Call `useOverlayLayer(isOpen)` in your modals and drawers so Muse steps aside.
 4. Check the wardrobe: generated garments follow any VRoid-style body, but the built-in dress, shoes and hair items name the stand-in's VRoid materials, and bone-mounted pieces (jewellery, hats, bags) are fitted to the stand-in's measured bones and may need small offsets.
 
 Poses, expressions, colours and the activity engine carry over unchanged.
+
+## Rename the desktop app
+
+The app id `com.orca.app` and the name `ORCA` appear in a few places that must agree:
+
+- `package.json`: `desktopName` (`com.orca.app.desktop`), `name`, `description`.
+- `desktop/electron-builder.yml`: `appId`, `productName`, `executableName`.
+- `desktop/src/shell/autostart.ts`: `APP_ID`, and the `Name=` and `Icon=` lines of the autostart entry.
+- `desktop/src/main.ts`: `app.setName`.
+- `desktop/assets/orca.png` (512 px app icon) and `tray.png` (tray icon).
+
+The `.desktop` file takes its name from `desktopName`, so the portal id, the window class and the autostart entry stay in step. Keep it reverse-DNS: GNOME rejects anything else for portal features.
+

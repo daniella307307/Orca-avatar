@@ -63,8 +63,28 @@ Items come from two places: built-ins in `src/wardrobe/registry.ts`, and AI-desi
 
 All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, outfits, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseCloset`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
 
+## Desktop shell
+
+`desktop/` holds the Electron app (decision and measurements: [ADR 0001](adr/0001-desktop-shell.md)). It wraps the same `dist/` build; the renderer code does not change.
+
+- `desktop/src/main.ts` wires the shell. `desktop/src/shell/` has one file per job: `appProtocol.ts` (the `app://orca/` handler), `csp.ts`, `security.ts`, `world.ts` (the window), `tray.ts`, `autostart.ts`, `launch.ts` (command-line flags), `ipc.ts`.
+- `desktop/src/preload.ts` runs in the sandbox and exposes only `window.orca`.
+- `src/platform/contract.ts` is the one typed contract for the IPC channels and `window.orca`. `src/platform/index.ts` picks the web or desktop `Platform` by whether `window.orca` exists. The browser build has no desktop members, so desktop-only UI hides itself.
+- `node desktop/build.mjs` bundles main and preload with Vite into `desktop/out/` (gitignored). `tsc -b` type-checks them with the web app. Vite bundles everything, so the package ships no `node_modules`.
+
+**`app://orca/`** serves `dist/` with explicit MIME types and a fallback to `index.html` for routes. It refuses `..` (also percent-encoded), NUL bytes and symlinks that leave `dist/`. Every response carries the CSP in `csp.ts`. Each source in it is one the world needs: removing it made violations appear. The one outside dependency is Google Fonts, which `index.html` loads.
+
+**Windows.** Closing the world window destroys it (about 360 MiB freed). The app stays in the tray until Quit. `--hidden` starts with no window, and a second instance (or `--toggle`) shows the world. The line `const toggleTarget = world.show` in `main.ts` is what Phase 4 repoints at the companion.
+
+**Security.** `contextIsolation`, `sandbox` and `webSecurity` are on, `nodeIntegration` is off. Every permission request is denied. New windows are denied, and navigation away from `app://orca` is blocked (https links open in the system browser). IPC handlers answer only frames whose URL is `app://orca/...`.
+
+**Start on login.** Electron's login-item API does nothing on Linux, so `autostart.ts` writes `$XDG_CONFIG_HOME/autostart/com.orca.app.desktop` with `Exec=<exe> --ozone-platform=x11 --hidden`. It is off by default and only available in the packaged app.
+
+**Tests.** Unit tests sit beside the code (`desktop/src/**/*.test.ts`). `npm run e2e:desktop` launches the built app with a temp profile and temp `XDG_CONFIG_HOME` and keeps its windows hidden. `ORCA_E2E_APP=/path/to/orca` runs the same tests against a packaged build. `npm run desktop:ram -- --scenario=tray|world|closed` measures idle memory.
+
 ## Known limits
 
 - No backend. History, your profile, diary, dreams and preferences are per device.
 - No authentication. `AppShell` is the place to add an auth boundary.
 - Time per module is measured on this device only, and only while a module is visible and you're active.
+- The desktop shell targets Linux. Fonts still load from Google, so the first paint waits on that request when offline.

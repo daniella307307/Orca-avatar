@@ -1,0 +1,13 @@
+# AppArmor profile shipped by the ORCA .deb (installed as /etc/apparmor.d/orca).
+# Ubuntu 23.10+ sets kernel.apparmor_restrict_unprivileged_userns=1, which stops Chromium
+# (Electron) creating the user namespace its sandbox needs. This profile does not confine ORCA;
+# it only grants `userns` to the ORCA binary, which is the same pattern Ubuntu ships for Chrome,
+# VS Code, Slack and others (see /etc/apparmor.d/chrome).
+abi <abi/4.0>,
+include <tunables/global>
+
+profile orca /opt/ORCA/orca flags=(unconfined) {
+  userns,
+
+  include if exists <local/orca>
+}

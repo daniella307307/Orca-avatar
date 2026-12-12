@@ -14,3 +14,7 @@ public/wardrobe-local/
 
 # Local screenshots and perf captures
 .shots/
+desktop/release/
+
+# Compiled desktop main and preload
+desktop/out/

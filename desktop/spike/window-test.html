@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ORCA spike window</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 14px system-ui; }
+  .blob { position: absolute; inset: 20px; border-radius: 32px; background: rgba(255, 140, 200, 0.55); display: grid; place-items: center; color: #3a1030; }
+  .drag { -webkit-app-region: drag; position: absolute; top: 20px; left: 20px; right: 20px; height: 56px; border-radius: 32px 32px 0 0; background: rgba(120, 60, 160, 0.55); display: grid; place-items: center; color: white; }
+  button { -webkit-app-region: no-drag; }
+</style>
+<div class="blob"><button id="b">no-drag button</button></div>
+<div class="drag">drag me</div>

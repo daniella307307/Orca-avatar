@@ -323,8 +323,10 @@ Dependencies: `@gltf-transform/core` and extensions (MIT, dev only, pipeline), a
 
 Dependencies: `electron` (MIT) and `electron-builder` (MIT, dev).
 
-- [ ] **3a. Spike.** Run the existing app in Electron on this machine. Test Wayland options A/B/C, tray, notification, GlobalShortcuts portal, `node:sqlite` availability in Electron's Node, AppArmor and sandbox behaviour, and idle RAM. Output: `docs/adr/0001-desktop-shell.md` with the measured results.
-- [ ] **3b. Shell.** `desktop/` main and preload, `app://` protocol, single instance, tray, world window, autostart toggle, `.deb` build. The `Platform` interface lands in `src/platform/`. Live: Playwright `_electron` launches the app and the world renders. The web build and its e2e still pass unchanged.
+- [x] **3a. Spike.** Run the existing app in Electron on this machine. Test Wayland options A/B/C, tray, notification, GlobalShortcuts portal, `node:sqlite` availability in Electron's Node, AppArmor and sandbox behaviour, and idle RAM. Output: `docs/adr/0001-desktop-shell.md` with the measured results.
+- [x] **3b. Shell.** `desktop/` main and preload, `app://` protocol, single instance, tray, world window, autostart toggle, `.deb` build. The `Platform` interface lands in `src/platform/`. Live: Playwright `_electron` launches the app and the world renders. The web build and its e2e still pass unchanged.
+
+**Phase 3 limits.** The window is Linux and X11 (XWayland) only. The `.deb` is built and inspected but not installed, so the AppArmor postinst and the sandbox in an installed app are unproven here. Six manual checks from the ADR are still open (tray visibility, notification click, always-on-top, drag, the global shortcut, the portal dialog). Start on login works only in the packaged app. Fonts still load from Google. Hidden test windows render and load the avatar but run at a throttled frame rate, so frame time is not tested live.
 
 ### Phase 4: Floating companion and shared state (includes most of your Phase 6)
 

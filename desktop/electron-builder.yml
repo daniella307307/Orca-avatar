@@ -1,0 +1,27 @@
+# Packaging for the ORCA desktop shell (docs/adr/0001-desktop-shell.md). `npm run desktop:deb` builds first.
+# Vite bundles the main process, preload and renderer, so no node_modules ship.
+appId: com.orca.app
+productName: ORCA
+executableName: orca
+# The .desktop file is named from `desktopName` in package.json (com.orca.app.desktop), so the
+# portal app id, StartupWMClass and the autostart entry all agree.
+directories:
+  output: desktop/release
+  buildResources: desktop/assets
+files:
+  - package.json
+  - dist/**
+  - desktop/out/**
+  - desktop/assets/**
+  - "!**/node_modules/**"
+asar: true
+linux:
+  target: deb
+  category: Utility
+  icon: orca.png
+  maintainer: ORCA contributors <noreply@example.com>
+  synopsis: Your digital twin and desktop companion
+  # Chromium takes the display backend from the command line, so the launcher carries it (ADR 0001).
+  executableArgs:
+    - --ozone-platform=x11
+  syncDesktopName: true

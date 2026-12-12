@@ -30,9 +30,29 @@ npm run dev          # http://localhost:5173
 | `npm run build` | Type-check and production build to `dist/` |
 | `npm test` | Unit and component tests (Vitest) |
 | `npm run e2e` | Browser tests (Playwright; run `npx playwright install chromium` once) |
-| `npm run typecheck` | TypeScript only |
+| `npm run typecheck` | TypeScript only, for the web app and the desktop shell |
+| `npm run desktop` | Build, then run the Electron desktop app from this checkout |
+| `npm run desktop:deb` | Build the Linux `.deb` into `desktop/release/` |
+| `npm run e2e:desktop` | Live tests that launch the built desktop app (Playwright `_electron`) |
 
 Append `?quality=low|medium|high` to any URL to force a rendering tier.
+
+## Desktop app
+
+The same app runs in Electron on Linux, with a tray icon and an optional start on login. It is built and tested on Ubuntu with GNOME on Wayland.
+
+```bash
+npm run desktop       # builds, then opens ORCA with its tray icon
+npm run desktop:deb   # builds desktop/release/orca_<version>_amd64.deb
+```
+
+- `npm run desktop` passes `--no-sandbox` because Ubuntu 23.10 and later block Electron's sandbox until AppArmor allows it. The `.deb` installs that rule, keeps the sandbox on, and passes `--ozone-platform=x11` on every launch. To try the package, run `sudo apt install ./desktop/release/orca_*.deb` yourself.
+- Closing the window keeps ORCA in the tray. Use the tray menu to open the world again, to turn "Start on login" on or off, or to quit. A second launch of `orca` shows the existing window instead of starting another copy.
+- `orca --hidden` starts in the tray with no window. `orca --toggle` shows the window.
+- "Start on login" is off until you tick it. It writes `~/.config/autostart/com.orca.app.desktop`, and only works in the installed app.
+- The browser app is unchanged and does not need any of this.
+
+How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#desktop-shell) and [ADR 0001](docs/adr/0001-desktop-shell.md).
 
 ## How it fits together
 
