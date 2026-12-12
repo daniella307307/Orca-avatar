@@ -1,18 +1,31 @@
-import { app, protocol } from 'electron';
+import { app, powerMonitor, protocol, screen } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
+import { MODULE_NAMES } from '../../src/app/modules';
+import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
+import { createReminderNotices } from './reminders/notify';
+import { createReminders, type Reminders } from './reminders/scheduler';
 import { APP_ID, createAutostart } from './shell/autostart';
 import { APP_SCHEME, createAppHandler } from './shell/appProtocol';
+import { COMPANION_SIZE, createCompanion } from './shell/companion';
 import { registerIpc } from './shell/ipc';
-import { launchAction, parseLaunchIntent, type LaunchIntent } from './shell/launch';
+import { createKeybinding, systemGsettings } from './shell/keybinding';
+import { launchAction, parseLaunchIntent, profileDir, type LaunchIntent } from './shell/launch';
+import { placeCompanion } from './shell/placement';
 import { installSecurity } from './shell/security';
-import { createTray } from './shell/tray';
+import { createShellSettings } from './shell/settings';
+import { createTray, type ShellTray } from './shell/tray';
 import { createWorld } from './shell/world';
+import { databasePath, openDatabase, type Database } from './state/db';
+import { createStateHub } from './state/hub';
 
 // All of this runs before `ready`. Do not `await` here: Electron defers `ready` until an ESM entry
 // finishes evaluating, so a top-level `await app.whenReady()` deadlocks (ADR 0001).
 app.setName('ORCA');
 app.setDesktopName(`${APP_ID}.desktop`);
+// Before the lock, which lives in this folder: a source checkout and the installed app are one instance over one database.
+const profile = profileDir(app.getPath('appData'), app.commandLine.hasSwitch('user-data-dir'));
+if (profile) app.setPath('userData', profile);
 
 // Must be registered before `ready`. `standard` and `secure` give the page a real origin: localStorage, fetch and workers.
 protocol.registerSchemesAsPrivileged([
@@ -23,6 +36,17 @@ installSecurity();
 const resources = app.getAppPath(); // the repo in development, app.asar when packaged
 const launch: LaunchIntent = parseLaunchIntent(process.argv);
 
+/** The app keeps working without its file (unwritable home, damaged file), but nothing it does this session is kept. */
+function openStateDatabase(): Database {
+  const file = databasePath({ env: process.env, homedir: os.homedir() });
+  try {
+    return openDatabase(file);
+  } catch (error) {
+    console.error(`[orca] could not open ${file}; this session will not be saved`, error);
+    return openDatabase(':memory:');
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   // The running instance gets our argv in `second-instance`. This process has nothing left to do.
   app.quit();
@@ -32,25 +56,103 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     protocol.handle(APP_SCHEME, createAppHandler(path.join(resources, 'dist')));
-    registerIpc();
+    const db = openStateDatabase();
+    // Closed at exit, when no IPC or window event can still write.
+    process.on('exit', () => db.close());
+    const hub = createStateHub({ kv: db.kv, modules: MODULE_NAMES });
+    const settings = createShellSettings(db.kv);
 
-    const world = createWorld({
+    const windows = {
       preloadPath: path.join(resources, 'desktop/out/preload.cjs'),
       iconPath: path.join(resources, 'desktop/assets/orca.png'),
       visible: process.env['ORCA_E2E_HIDE_WINDOWS'] !== '1',
-    });
-    const autostart = createAutostart({ env: process.env, homedir: os.homedir(), execPath: process.execPath, isPackaged: app.isPackaged });
-    createTray({ iconPath: path.join(resources, 'desktop/assets/tray.png'), openWorld: world.show, quit: () => app.quit(), autostart });
-
-    // Phase 4 retargets `--toggle` to the companion window by changing this one line.
-    const toggleTarget = world.show;
-    const handle = (intent: LaunchIntent): void => {
-      const action = launchAction(intent);
-      if (action === 'world') world.show();
-      else if (action === 'toggle') toggleTarget();
     };
+    const world = createWorld(windows);
+    const openWorld = () => world.show();
+    let tray: ShellTray | undefined;
+    const companion = createCompanion({
+      ...windows,
+      settings,
+      place: () =>
+        placeCompanion(settings.companionPosition(), COMPANION_SIZE, screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea),
+      onChange: () => {
+        tray?.refresh();
+        publishCompanion();
+      },
+    });
+    // The world hides its own corner avatar while she is on the desktop, so every window needs this from its first snapshot.
+    function publishCompanion() {
+      hub.publish(COMPANION_SHOWN_KEY, String(companion.isShown()));
+    }
+    publishCompanion();
 
-    app.on('second-instance', (_event, argv) => handle(parseLaunchIntent(argv)));
-    handle(launch);
+    const reminders: Reminders = createReminders({
+      table: db.reminders,
+      fire: createReminderNotices({
+        iconPath: windows.iconPath,
+        announce: (title, body) => hub.announce('reminder', title, body),
+        snooze: (id) => reminders.snooze(id),
+        done: (id) => reminders.done(id),
+        open: () => world.show('/inbox'),
+      }),
+      changed: (pending) => hub.broadcast(IPC.remindersChanged, pending),
+    });
+
+    const keybinding = createKeybinding({
+      gsettings: systemGsettings(process.env),
+      execPath: process.execPath,
+      isPackaged: app.isPackaged,
+      onChange: () => tray?.refresh(),
+    });
+
+    let greetPending = false;
+    registerIpc({
+      hub,
+      reminders,
+      keybinding,
+      startupGreeting: (sender) => {
+        const greet = greetPending && companion.owns(sender);
+        if (greet) greetPending = false;
+        return greet;
+      },
+    });
+
+    const autostart = createAutostart({ env: process.env, homedir: os.homedir(), execPath: process.execPath, isPackaged: app.isPackaged });
+    tray = createTray({
+      iconPath: path.join(resources, 'desktop/assets/tray.png'),
+      openWorld,
+      quit: () => app.quit(),
+      autostart,
+      companion: { get: companion.isShown, set: companion.setShown },
+      greetAtStartup: { get: settings.greetAtStartup, set: settings.setGreetAtStartup },
+      shortcut: {
+        available: app.isPackaged,
+        isSet: keybinding.isSet,
+        setUp: () => world.show('/shortcut'),
+        remove: () => void keybinding.remove(),
+      },
+    });
+    // Learns whether ORCA's shortcut is already set up, so the tray can offer to remove it. Only reads.
+    void keybinding.status();
+
+    // At startup, including autostart's --hidden: she appears if she was visible last time, or if this launch summoned her.
+    const action = launchAction(launch);
+    if (settings.companionVisible() || action === 'toggle') {
+      greetPending = settings.greetAtStartup();
+      companion.setShown(true);
+    }
+    if (action === 'world') world.show();
+
+    // Timers stop counting during suspend, so the scheduler re-checks the wall clock when the machine wakes.
+    powerMonitor.on('resume', () => reminders.check());
+    powerMonitor.on('unlock-screen', () => reminders.check());
+    // Fires what came due while ORCA was not running, then keeps watch with every window closed.
+    reminders.start();
+
+    app.on('second-instance', (_event, argv) => {
+      const next = launchAction(parseLaunchIntent(argv));
+      if (next === 'world') world.show();
+      else if (next === 'toggle') companion.toggle();
+    });
   });
 }

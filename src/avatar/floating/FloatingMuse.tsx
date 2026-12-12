@@ -1,27 +1,12 @@
-import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { activityBus } from '../../activity/bus';
-import type { NotificationCategory } from '../../activity/events';
 import { useOverlays } from '../../design/overlays';
 import { useMusePreferences } from '../customization/preferences';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { MuseSurface } from '../MuseSurface';
-import { speechFor } from '../speech';
+import { useSpeech } from '../useSpeech';
 import s from './FloatingMuse.module.css';
-
-/** Last notification category, so her bubble can say "reminder" without knowing its content. */
-function useLastNotificationCategory() {
-  const [category, setCategory] = useState<NotificationCategory>();
-  useEffect(
-    () =>
-      activityBus.subscribe(({ event }) => {
-        if (event.type === 'notification.received') setCategory(event.category);
-      }),
-    [],
-  );
-  return category;
-}
 
 export interface FloatingMuseProps {
   /** Route of the dedicated world; the companion hides there because Muse is already on screen. */
@@ -39,10 +24,9 @@ export function FloatingMuse({ worldPath = '/muse', twinName = 'Muse' }: Floatin
   const state = useAvatarEngine((e) => e.state);
   const overlayOpen = useOverlays((o) => o.open > 0);
   const { pathname } = useLocation();
-  const category = useLastNotificationCategory();
+  const speech = useSpeech();
   if (pathname.startsWith(worldPath)) return null;
 
-  const speech = speechFor(state, category);
   const label = STATE_LABELS[state];
   const dot = <span className={s.dot} data-state={state} aria-hidden />;
 

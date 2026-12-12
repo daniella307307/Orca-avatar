@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { useTwinName } from '../me/profile';
+import { platform } from '../platform';
 import MePage from '../modules/me/MePage';
 import { AppShell } from './AppShell';
 import { MODULE_NAMES } from './modules';
@@ -10,6 +11,7 @@ const DiaryPage = lazy(() => import('../modules/diary/DiaryPage'));
 const DreamsPage = lazy(() => import('../modules/dreams/DreamsPage'));
 const InboxPage = lazy(() => import('../modules/inbox/InboxPage'));
 const MuseWorld = lazy(() => import('../avatar/world/MuseWorld'));
+const ShortcutPage = lazy(() => import('./ShortcutPage'));
 
 const page = (node: React.ReactNode) => <Suspense fallback={null}>{node}</Suspense>;
 
@@ -27,9 +29,14 @@ const router = createBrowserRouter([
       { path: '/dreams', element: page(<DreamsPage />) },
       { path: '/inbox', element: page(<InboxPage />) },
       { path: '/muse', element: page(<TwinWorld />) },
+      // The GNOME shortcut confirmation exists only in the desktop app; in a browser this path is not found.
+      ...(platform.kind === 'desktop' ? [{ path: '/shortcut', element: page(<ShortcutPage link={platform.desktop.shortcut} />) }] : []),
     ],
   },
 ]);
+
+// Main opens pages itself: a reminder notification's click opens the inbox.
+if (platform.kind === 'desktop') platform.desktop.onNavigate((route) => void router.navigate(route));
 
 export function App() {
   return <RouterProvider router={router} />;

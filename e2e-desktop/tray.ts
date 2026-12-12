@@ -16,6 +16,10 @@ async function trayBusName(pid: number): Promise<string | null> {
   return null;
 }
 
+/** busctl prints each non-ASCII byte as an octal escape (`…` is `\\342\\200\\246`); this gives back the text. */
+const decodeOctal = (text: string): string =>
+  text.replace(/(?:\\[0-7]{3})+/g, (run) => Buffer.from(run.split('\\').filter(Boolean).map((o) => parseInt(o, 8))).toString('utf8'));
+
 export interface TrayEntry {
   readonly id: number;
   readonly label: string;
@@ -38,7 +42,7 @@ export async function readTrayMenu(pid: number): Promise<{ readonly bus: string;
     const prop = (key: string, sig: string): string | undefined => new RegExp(`"${key}" ${sig} ("[^"]*"|\\S+)`).exec(props)?.[1];
     entries.push({
       id: Number(m[1]),
-      label: (prop('label', 's') ?? '').replace(/^"|"$/g, ''),
+      label: decodeOctal((prop('label', 's') ?? '').replace(/^"|"$/g, '')),
       type: prop('type', 's') === '"separator"' ? 'separator' : prop('toggle-type', 's') === '"checkmark"' ? 'checkmark' : 'standard',
       enabled: prop('enabled', 'b') !== 'false',
       checked: prop('toggle-state', 'i') === '1',

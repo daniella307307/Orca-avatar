@@ -1,0 +1,80 @@
+/* The window is transparent: only she, her bubble and the handle are painted. */
+:global(html),
+:global(body) {
+  background: transparent;
+  overflow: hidden;
+}
+:global(body)::before,
+:global(body)::after {
+  display: none;
+}
+
+.companion {
+  position: relative;
+  height: 100%;
+  user-select: none;
+}
+
+.bubbleSlot {
+  position: absolute;
+  inset: 6px 8px auto;
+  display: flex;
+  justify-content: center;
+  /* Above the shared canvas (z-index 45). */
+  z-index: 50;
+  pointer-events: none;
+}
+
+.bubble {
+  margin: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--muse-glass);
+  color: var(--muse-text);
+  border: 1px solid var(--muse-line);
+  box-shadow: 0 8px 22px rgba(21, 13, 46, 0.35);
+  font: 600 13px/1.35 var(--font-sans);
+  text-align: center;
+  animation: pop 0.3s var(--ease);
+}
+
+.stage {
+  position: absolute;
+  inset: 52px 0 26px;
+}
+
+.handle {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 50;
+  width: 56px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--muse-glass);
+  border: 1px solid var(--muse-line);
+  cursor: grab;
+  opacity: 0.7;
+  transition: opacity 0.2s var(--ease);
+  -webkit-app-region: drag;
+}
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: 7px 18px;
+  border-radius: 2px;
+  background: var(--muse-glow);
+  opacity: 0.6;
+}
+.companion:hover .handle {
+  opacity: 1;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}

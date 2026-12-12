@@ -1,13 +1,23 @@
-import type { AppInfo } from './contract';
+import type { ActivityLink, AppInfo, OnceKey, ReminderLink, SharedStorage, ShortcutLink, WorldRoute } from './contract';
 
 /** Capabilities that exist only inside the Electron shell. */
 export interface DesktopCapabilities {
   appInfo(): Promise<AppInfo>;
+  /** Persisted stores read and write here instead of localStorage; main is the single writer. */
+  readonly storage: SharedStorage;
+  /** This window's side of the activity stream every ORCA window shares. */
+  readonly activity: ActivityLink;
+  claimOnce(key: OnceKey): boolean;
+  startupGreeting(): Promise<boolean>;
+  /** Reminders main fires with every window closed. A browser tab cannot, so the web build has none. */
+  readonly reminders: ReminderLink;
+  /** The opt-in GNOME shortcut for `orca --toggle`. */
+  readonly shortcut: ShortcutLink;
+  onNavigate(listener: (route: WorldRoute) => void): () => void;
 }
 
 /**
  * What the app can ask of its host. The web build has `kind: 'web'` and no
  * `desktop` member, so UI that needs one checks for it and hides itself.
- * Storage stays `safeLocalStorage` for now (see storage.ts).
  */
 export type Platform = { readonly kind: 'web' } | { readonly kind: 'desktop'; readonly desktop: DesktopCapabilities };

@@ -1,6 +1,7 @@
 import type { ActivityEvent } from './events';
 import { createActivityBus } from './bus';
-import { addModuleTime, clearActivityHistory, connectHistory, reduceHistory, useActivityHistory, type HistoryState } from './history';
+import { clearActivityHistory, connectHistory, useActivityHistory } from './history';
+import { addModuleTime, reduceHistory, type HistoryState } from './historyLog';
 
 const empty: HistoryState = { entries: [], moduleTime: {}, daysActive: [], modulesVisited: [], interactions: [], tasksCompleted: 0 };
 const modules = { tasks: 'Tasks' };

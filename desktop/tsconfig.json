@@ -17,5 +17,14 @@
     "rootDir": "..",
     "outDir": "../node_modules/.tmp/tsc-desktop"
   },
-  "include": ["src", "../src/platform/contract.ts"]
+  "include": [
+    "src",
+    "../src/platform/contract.ts",
+    "../src/platform/replica.ts",
+    "../src/activity/events.ts",
+    "../src/activity/historyLog.ts",
+    "../src/activity/labels.ts",
+    "../src/app/modules.ts",
+    "../src/modules/inbox/notification.ts"
+  ]
 }

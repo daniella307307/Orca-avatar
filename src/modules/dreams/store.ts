@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { activityBus } from '../../activity/bus';
-import { jsonStorage } from '../../platform/storage';
+import { jsonStorage, shareStore } from '../../platform/storage';
 
 export const DREAM_MAX = 140;
 
@@ -31,7 +31,7 @@ export function parseDreams(raw: unknown): Dream[] {
 }
 
 /** Wishes and goals. Ticking one off tells the avatar a dream came true; the wish itself never leaves this store. */
-export const useDreams = create<DreamState>()(
+export const useDreams = shareStore(create<DreamState>()(
   persist(
     (set, get) => ({
       dreams: [],
@@ -55,6 +55,6 @@ export const useDreams = create<DreamState>()(
       merge: (persisted, current) => ({ ...current, dreams: parseDreams((persisted as { dreams?: unknown } | null)?.dreams) }),
     },
   ),
-);
+));
 
 export const useDreamsCameTrue = () => useDreams((s) => s.dreams.filter((d) => d.done).length);

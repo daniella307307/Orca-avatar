@@ -4,6 +4,7 @@ import { activityBus } from '../activity/bus';
 import { FloatingMuse, MuseCanvasHost } from '../avatar';
 import { useUnreadCount } from '../modules/inbox/store';
 import { useName, useTwinName } from '../me/profile';
+import { useCompanionShown } from '../platform/useCompanionShown';
 import { moduleForPath, MODULES } from './modules';
 import s from './AppShell.module.css';
 
@@ -20,6 +21,7 @@ export function AppShell() {
   const unread = useUnreadCount();
   const name = useName();
   const twinName = useTwinName();
+  const companionShown = useCompanionShown();
   return (
     <div className={s.shell}>
       <nav className={s.sidebar} aria-label="Main">
@@ -45,7 +47,7 @@ export function AppShell() {
       <main className={s.main}>
         <Outlet />
       </main>
-      <FloatingMuse twinName={twinName} />
+      {!companionShown && <FloatingMuse twinName={twinName} />}
       <MuseCanvasHost />
     </div>
   );

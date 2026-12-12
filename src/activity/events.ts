@@ -31,4 +31,6 @@ export type ActivityEventType = ActivityEvent['type'];
 export interface ActivityRecord {
   readonly event: ActivityEvent;
   readonly at: number;
+  /** Set on records another ORCA window produced, delivered through the main process. They are never sent on again. */
+  readonly relayed?: true;
 }

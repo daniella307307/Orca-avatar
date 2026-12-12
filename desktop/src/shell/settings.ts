@@ -1,0 +1,47 @@
+import type { Kv } from '../state/db';
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Shell preferences main keeps for itself, in the same kv table. Pages cannot read or write `shell.*` keys. */
+export interface ShellSettings {
+  companionVisible(): boolean;
+  setCompanionVisible(visible: boolean): void;
+  greetAtStartup(): boolean;
+  setGreetAtStartup(on: boolean): void;
+  companionPosition(): { readonly x: number; readonly y: number } | null;
+  setCompanionPosition(rect: Rect): void;
+}
+
+const KEYS = {
+  companionVisible: 'shell.companion.visible',
+  greetAtStartup: 'shell.companion.greet',
+  companionPosition: 'shell.companion.position',
+} as const;
+
+export function createShellSettings(kv: Kv): ShellSettings {
+  const flag = (key: string, fallback: boolean) => {
+    const raw = kv.get(key);
+    return raw === null ? fallback : raw === 'true';
+  };
+  return {
+    // Defaults from the plan: she is visible and greets you at startup until you say otherwise.
+    companionVisible: () => flag(KEYS.companionVisible, true),
+    setCompanionVisible: (visible) => kv.set(KEYS.companionVisible, String(visible)),
+    greetAtStartup: () => flag(KEYS.greetAtStartup, true),
+    setGreetAtStartup: (on) => kv.set(KEYS.greetAtStartup, String(on)),
+    companionPosition() {
+      try {
+        const { x, y } = JSON.parse(kv.get(KEYS.companionPosition) ?? 'null') as { x?: unknown; y?: unknown };
+        return Number.isInteger(x) && Number.isInteger(y) ? { x: x as number, y: y as number } : null;
+      } catch {
+        return null;
+      }
+    },
+    setCompanionPosition: ({ x, y }) => kv.set(KEYS.companionPosition, JSON.stringify({ x, y })),
+  };
+}

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { OUTFIT_COLORS } from '../avatar/customization/catalog';
 import { useMusePreferences, type LegacyOutfit } from '../avatar/customization/preferences';
-import { jsonStorage } from '../platform/storage';
+import { jsonStorage, shareStore } from '../platform/storage';
 import { DEFAULT_OUTFIT, getItem } from './registry';
 import { remove, sameOutfit, sanitize, setVariant, wear, type ItemLookup } from './resolver';
 import { ITEM_ID_PATTERN, type ItemId, type Outfit, type SlotId } from './types';
@@ -137,7 +137,7 @@ function commit(s: ClosetData, next: Outfit): Partial<ClosetData> {
   return { current: next, history: [...s.history, s.current].slice(-HISTORY_CAP), future: [] };
 }
 
-export const useCloset = create<ClosetState>()(
+export const useCloset = shareStore(create<ClosetState>()(
   persist(
     (set, get) => ({
       current: DEFAULT_OUTFIT,
@@ -216,7 +216,7 @@ export const useCloset = create<ClosetState>()(
       },
     },
   ),
-);
+));
 
 /** Saves the closet built from the legacy look, then drops the hand-off so it is adopted once. */
 function adoptLegacyOutfit() {

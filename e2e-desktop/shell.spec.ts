@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ORCA_BRIDGE_KEYS } from '../src/platform/contract';
-import { launchShell, packagedExecutable, type Launched } from './launch';
+import { companionPage, launchShell, packagedExecutable, worldCount, worldPage, type Launched } from './launch';
 import { clickTrayEntry, readTrayMenu } from './tray';
 
 let shell: Launched | undefined;
@@ -12,7 +12,6 @@ test.afterEach(async () => {
   shell = undefined;
 });
 
-const windowCount = (app: ElectronApplication): Promise<number> => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 const mainPid = (app: ElectronApplication): number => {
   const pid = app.process().pid;
   if (pid === undefined) throw new Error('no pid');
@@ -52,7 +51,7 @@ const avatarItems = (page: Page): Promise<string> => page.evaluate(() => documen
 
 test('the world renders the avatar with no errors and no CSP violations', async () => {
   shell = await launchShell();
-  const page = await shell.app.firstWindow();
+  const page = await worldPage(shell.app);
   const watch = await openRoute(page, '/muse');
   await expect(page.locator('canvas')).toHaveCount(1);
   await expect.poll(() => avatarItems(page), { timeout: 60_000 }).not.toBe('');
@@ -65,7 +64,7 @@ test('the world renders the avatar with no errors and no CSP violations', async 
 
 test('every route renders under the CSP without violations', async () => {
   shell = await launchShell();
-  const page = await shell.app.firstWindow();
+  const page = await worldPage(shell.app);
   for (const route of ['/', '/dreams', '/diary', '/inbox']) {
     const watch = await openRoute(page, route);
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
@@ -74,74 +73,119 @@ test('every route renders under the CSP without violations', async () => {
   }
 });
 
-test('the renderer sees only the typed bridge, never node', async () => {
-  shell = await launchShell();
-  const page = await shell.app.firstWindow();
-  await openRoute(page, '/');
-  expect(await page.evaluate(() => Object.keys((window as unknown as { orca: object }).orca).sort())).toEqual([...ORCA_BRIDGE_KEYS].sort());
-  expect(await page.evaluate(() => [typeof require, typeof process, typeof module, typeof Buffer])).toEqual(['undefined', 'undefined', 'undefined', 'undefined']);
-  const info = await page.evaluate(() => (window as unknown as { orca: { appInfo(): Promise<unknown> } }).orca.appInfo());
-  expect(info).toMatchObject({ name: 'ORCA', packaged: packagedExecutable !== undefined });
-});
+/** Both windows must hold to the same isolation rules. Each test runs on a fresh launch. */
+const pages = [
+  { name: 'world', route: '/', open: worldPage },
+  { name: 'companion', route: '/companion.html?quality=low', open: companionPage },
+] as const;
 
-test('permissions are denied and the page cannot leave app://orca', async () => {
-  shell = await launchShell();
-  const page = await shell.app.firstWindow();
-  await openRoute(page, '/');
-  const perms = await page.evaluate(async () => {
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', (e: Error) => e.name);
-    const notif = await Notification.requestPermission();
-    return { mic, notif };
+for (const { name, route, open } of pages) {
+  test(`${name}: the renderer sees only the typed bridge, never node`, async () => {
+    shell = await launchShell();
+    const page = await open(shell.app);
+    await openRoute(page, route);
+    expect(await page.evaluate(() => Object.keys((window as unknown as { orca: object }).orca).sort())).toEqual([...ORCA_BRIDGE_KEYS].sort());
+    expect(await page.evaluate(() => [typeof require, typeof process, typeof module, typeof Buffer])).toEqual(['undefined', 'undefined', 'undefined', 'undefined']);
+    const info = await page.evaluate(() => (window as unknown as { orca: { appInfo(): Promise<unknown> } }).orca.appInfo());
+    expect(info).toMatchObject({ name: 'ORCA', packaged: packagedExecutable !== undefined });
   });
-  expect(perms.mic).toBe('NotAllowedError');
-  expect(perms.notif).not.toBe('granted');
 
-  expect(await page.evaluate(() => window.open('https://example.com/') === null)).toBe(true);
-  await page.evaluate(() => void (location.href = 'https://example.com/'));
-  await page.waitForTimeout(1500);
-  expect(page.url()).toMatch(/^app:\/\/orca\//);
-  expect(await windowCount(shell.app)).toBe(1);
+  test(`${name}: permissions are denied and the page cannot leave app://orca`, async () => {
+    shell = await launchShell();
+    const page = await open(shell.app);
+    await openRoute(page, route);
+    const perms = await page.evaluate(async () => {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', (e: Error) => e.name);
+      const notif = await Notification.requestPermission();
+      return { mic, notif };
+    });
+    expect(perms.mic).toBe('NotAllowedError');
+    expect(perms.notif).not.toBe('granted');
+
+    // Links leave through the system browser. Record them instead of opening one on the desktop.
+    await shell.app.evaluate(({ shell: os }) => {
+      const opened: string[] = [];
+      (globalThis as unknown as { __opened: string[] }).__opened = opened;
+      os.openExternal = async (url: string) => void opened.push(url);
+    });
+    const windowsBefore = await shell.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+    expect(await page.evaluate(() => window.open('https://example.com/a') === null)).toBe(true);
+    await page.evaluate(() => void (location.href = 'https://example.com/b'));
+    await page.waitForTimeout(1500);
+    expect(page.url()).toMatch(/^app:\/\/orca\//);
+    expect(await shell.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(windowsBefore);
+    expect(await shell.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened)).toEqual(['https://example.com/a', 'https://example.com/b']);
+  });
+
+  test(`${name}: the CSP is really enforced`, async () => {
+    shell = await launchShell();
+    const page = await open(shell.app);
+    const watch = await openRoute(page, route);
+    const outcome = await page.evaluate(async () => {
+      const fetched = await fetch('https://example.com/').then(() => 'allowed', () => 'blocked');
+      // `page.evaluate` itself bypasses the CSP, so test with a script element, which the page's policy governs.
+      const script = document.createElement('script');
+      script.textContent = 'window.__inlineRan = true';
+      document.head.append(script);
+      await new Promise((r) => setTimeout(r, 200));
+      const evaled = (window as unknown as { __inlineRan?: boolean }).__inlineRan ? 'allowed' : 'blocked';
+      return { fetched, evaled };
+    });
+    expect(outcome).toEqual({ fetched: 'blocked', evaled: 'blocked' });
+    expect((await watch.csp()).join('\n')).toMatch(/connect-src.*example\.com/);
+    expect((await watch.csp()).join('\n')).toMatch(/script-src/);
+  });
+}
+
+test('the companion renders her with no errors and no CSP violations', async () => {
+  shell = await launchShell();
+  const page = await companionPage(shell.app);
+  const watch = await openRoute(page, '/companion.html?quality=low');
+  await expect(page.locator('canvas')).toHaveCount(1);
+  await expect.poll(() => avatarItems(page), { timeout: 60_000 }).not.toBe('');
+  await page.waitForTimeout(4000);
+  expect(await watch.csp()).toEqual([]);
+  expect(watch.errors).toEqual([]);
+  // The lean page: no router, no navigation, no modules.
+  await expect(page.getByRole('navigation')).toHaveCount(0);
 });
 
-test('closing the world window keeps the app alive, and a second launch or --toggle brings it back', async () => {
+test('closing the world window keeps the app alive, and a second launch brings it back', async () => {
   shell = await launchShell();
-  const page = await shell.app.firstWindow();
+  const page = await worldPage(shell.app);
   await openRoute(page, '/');
+  const closeWorld = () =>
+    shell!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.getTitle() !== 'ORCA companion').forEach((w) => w.close()));
 
-  await shell.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.close()));
-  await expect.poll(() => windowCount(shell!.app)).toBe(0);
+  await closeWorld();
+  await expect.poll(() => worldCount(shell!.app)).toBe(0);
   // The main process still answers, and the tray is still registered.
   expect(await shell.app.evaluate(({ app }) => app.getName())).toBe('ORCA');
   expect(await readTrayMenu(mainPid(shell.app))).not.toBeNull();
 
   expect(await runSecondInstance(shell)).toBe(0);
-  await expect.poll(() => windowCount(shell!.app)).toBe(1);
-
-  await shell.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.close()));
-  await expect.poll(() => windowCount(shell!.app)).toBe(0);
-  await runSecondInstance(shell, '--toggle');
-  await expect.poll(() => windowCount(shell!.app)).toBe(1);
+  await expect.poll(() => worldCount(shell!.app)).toBe(1);
 
   // An autostart racing a manual launch must not pop another window.
   await runSecondInstance(shell, '--hidden');
-  expect(await windowCount(shell.app)).toBe(1);
+  expect(await worldCount(shell.app)).toBe(1);
 });
 
-test('--hidden starts in the tray with no window', async () => {
-  shell = await launchShell(['--hidden']);
+test('--hidden starts with no world window', async () => {
+  shell = await launchShell({ args: ['--hidden'] });
   await expect.poll(async () => (await readTrayMenu(mainPid(shell!.app)))?.entries.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
-  expect(await windowCount(shell.app)).toBe(0);
+  expect(await worldCount(shell.app)).toBe(0);
 });
 
 test('the tray holds only working items, and Start on login writes and removes the XDG entry', async () => {
-  shell = await launchShell(['--hidden']);
+  shell = await launchShell({ args: ['--hidden'] });
   const pid = mainPid(shell.app);
   await expect.poll(async () => (await readTrayMenu(pid))?.entries.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
   const menu = (await readTrayMenu(pid))!;
   const labels = menu.entries.filter((e) => e.type !== 'separator').map((e) => e.label);
-  expect(labels).toEqual(['Open world', expect.stringMatching(/^Start on login/), 'Quit']);
+  expect(labels).toEqual(['Open world', 'Show companion', 'Greet me at startup', expect.stringMatching(/^Start on login/), expect.stringMatching(/^Set up a keyboard shortcut…/), 'Quit']);
 
-  const entry = path.join(shell.configHome, 'autostart', 'com.orca.app.desktop');
+  const entry = path.join(shell.profile.configHome, 'autostart', 'com.orca.app.desktop');
   const login = menu.entries.find((e) => e.label.startsWith('Start on login'))!;
   expect(login.type).toBe('checkmark');
   expect(login.checked).toBe(false);
@@ -168,29 +212,10 @@ test('the tray holds only working items, and Start on login writes and removes t
 });
 
 test('Open world from the tray opens the window', async () => {
-  shell = await launchShell(['--hidden']);
+  shell = await launchShell({ args: ['--hidden'] });
   const pid = mainPid(shell.app);
   await expect.poll(async () => (await readTrayMenu(pid))?.entries.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
   const menu = (await readTrayMenu(pid))!;
   await clickTrayEntry(menu.bus, menu.entries.find((e) => e.label === 'Open world')!.id);
-  await expect.poll(() => windowCount(shell!.app)).toBe(1);
-});
-
-test('the CSP is really enforced on app:// pages', async () => {
-  shell = await launchShell();
-  const page = await shell.app.firstWindow();
-  const watch = await openRoute(page, '/');
-  const outcome = await page.evaluate(async () => {
-    const fetched = await fetch('https://example.com/').then(() => 'allowed', () => 'blocked');
-    // `page.evaluate` itself bypasses the CSP, so test with a script element, which the page's policy governs.
-    const script = document.createElement('script');
-    script.textContent = 'window.__inlineRan = true';
-    document.head.append(script);
-    await new Promise((r) => setTimeout(r, 200));
-    const evaled = (window as unknown as { __inlineRan?: boolean }).__inlineRan ? 'allowed' : 'blocked';
-    return { fetched, evaled };
-  });
-  expect(outcome).toEqual({ fetched: 'blocked', evaled: 'blocked' });
-  expect((await watch.csp()).join('\n')).toMatch(/connect-src.*example\.com/);
-  expect((await watch.csp()).join('\n')).toMatch(/script-src/);
+  await expect.poll(() => worldCount(shell!.app)).toBe(1);
 });

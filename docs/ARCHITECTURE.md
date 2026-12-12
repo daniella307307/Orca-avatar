@@ -61,30 +61,40 @@ Items come from two places: built-ins in `src/wardrobe/registry.ts`, and AI-desi
 
 ## Persistence
 
-All stores persist through `src/platform/storage.ts`, a `localStorage` wrapper that never throws and falls back to memory. Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, outfits, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseCloset`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
+All stores persist through `src/platform/storage.ts`. In a browser that is a `localStorage` wrapper that never throws and falls back to memory. In the desktop app it is the window's copy of main's shared state (see below). Point `jsonStorage` at a server-backed `StateStorage` to sync across devices. Stored looks, outfits, your profile, diary entries and dreams pass through sanitizers (`parseLook`, `parseCloset`, `parseProfile`, `parseEntries`, `parseDreams`), so tampered or outdated data degrades to defaults.
 
 ## Desktop shell
 
 `desktop/` holds the Electron app (decision and measurements: [ADR 0001](adr/0001-desktop-shell.md)). It wraps the same `dist/` build; the renderer code does not change.
 
-- `desktop/src/main.ts` wires the shell. `desktop/src/shell/` has one file per job: `appProtocol.ts` (the `app://orca/` handler), `csp.ts`, `security.ts`, `world.ts` (the window), `tray.ts`, `autostart.ts`, `launch.ts` (command-line flags), `ipc.ts`.
+- `desktop/src/main.ts` wires the shell. `desktop/src/shell/` has one file per job: `appProtocol.ts` (the `app://orca/` handler), `csp.ts`, `security.ts`, `world.ts` and `companion.ts` (the two windows), `placement.ts` (where the companion opens), `settings.ts` (the shell's own kv rows), `tray.ts`, `autostart.ts`, `keybinding.ts` (the GNOME shortcut), `launch.ts` (command-line flags), `ipc.ts`.
+- `desktop/src/reminders/` fires reminders with every window closed: `model.ts` (states, limits, validation), `scheduler.ts` (Electron-free), `notify.ts` (the Electron notification).
+- `desktop/src/state/` is the single writer: `db.ts` (the SQLite file), `hub.ts` (writes, broadcasts, history, relay), `presence.ts`, `records.ts` (parses what pages send).
 - `desktop/src/preload.ts` runs in the sandbox and exposes only `window.orca`.
 - `src/platform/contract.ts` is the one typed contract for the IPC channels and `window.orca`. `src/platform/index.ts` picks the web or desktop `Platform` by whether `window.orca` exists. The browser build has no desktop members, so desktop-only UI hides itself.
 - `node desktop/build.mjs` bundles main and preload with Vite into `desktop/out/` (gitignored). `tsc -b` type-checks them with the web app. Vite bundles everything, so the package ships no `node_modules`.
 
 **`app://orca/`** serves `dist/` with explicit MIME types and a fallback to `index.html` for routes. It refuses `..` (also percent-encoded), NUL bytes and symlinks that leave `dist/`. Every response carries the CSP in `csp.ts`. Each source in it is one the world needs: removing it made violations appear. The one outside dependency is Google Fonts, which `index.html` loads.
 
-**Windows.** Closing the world window destroys it (about 360 MiB freed). The app stays in the tray until Quit. `--hidden` starts with no window, and a second instance (or `--toggle`) shows the world. The line `const toggleTarget = world.show` in `main.ts` is what Phase 4 repoints at the companion.
+**Windows.** Closing the world window destroys it (about 360 MiB freed). The app stays in the tray until Quit. `--hidden` starts with no world window, and a second instance shows the world. `--toggle` shows or hides the companion.
+
+**Shared state.** Main is the only writer ([ADR 0004](adr/0004-shared-state.md)). It keeps one SQLite file, `$XDG_DATA_HOME/orca/orca.db`, with a `kv` table and a schema version. Each store's JSON is one row under its usual key. The preload takes a snapshot before page scripts run, so reads stay synchronous. Writes go to main in order. Main commits them, acks the writer and broadcasts to the other windows, whose store for that key rehydrates. Activity history is folded in main from every window's records with the same pure reducer (`src/activity/historyLog.ts`); the window's history store only reads. Main relays records between windows for the avatar engines and decides when the person is away (every window idle).
+
+**Companion.** `companion.html` is a second Vite entry (`src/companion/`): her canvas at the low tier, her bubble and a drag handle, with no router or modules. Her window is frameless, transparent, always on top, on every workspace and out of the taskbar. Hiding keeps the window. Her visibility, position and the greeting setting are `shell.companion.*` rows.
 
 **Security.** `contextIsolation`, `sandbox` and `webSecurity` are on, `nodeIntegration` is off. Every permission request is denied. New windows are denied, and navigation away from `app://orca` is blocked (https links open in the system browser). IPC handlers answer only frames whose URL is `app://orca/...`.
 
+**Reminders.** Main owns them in a `reminders` table (schema 2) and fires them from the tray alone: one timer to the soonest, a one-minute re-check, and a re-check on resume and unlock. A fired reminder becomes a notification, an inbox entry (main writes the inbox store's row) and a relayed `notification.received`; with no window on screen her line waits for the next window. The inbox section talks to main through `window.orca.reminders` and is absent in the browser build. Details: [ADR 0004](adr/0004-shared-state.md#phase-4c-reminders-notifications-and-the-summon-shortcut).
+
+**Keyboard shortcut.** `keybinding.ts` adds one GNOME custom shortcut for `orca --toggle` at a fixed dconf path, only after the `/shortcut` page's confirmation, and removes only that entry. Installed app only.
+
 **Start on login.** Electron's login-item API does nothing on Linux, so `autostart.ts` writes `$XDG_CONFIG_HOME/autostart/com.orca.app.desktop` with `Exec=<exe> --ozone-platform=x11 --hidden`. It is off by default and only available in the packaged app.
 
-**Tests.** Unit tests sit beside the code (`desktop/src/**/*.test.ts`). `npm run e2e:desktop` launches the built app with a temp profile and temp `XDG_CONFIG_HOME` and keeps its windows hidden. `ORCA_E2E_APP=/path/to/orca` runs the same tests against a packaged build. `npm run desktop:ram -- --scenario=tray|world|closed` measures idle memory.
+**Tests.** Unit tests sit beside the code (`desktop/src/**/*.test.ts`). `npm run e2e:desktop` launches the built app with a temp profile, temp `XDG_CONFIG_HOME` and temp `XDG_DATA_HOME`, and keeps its windows hidden; one test maps the companion for a few seconds to read it with `xprop` and `xwininfo`. `ORCA_E2E_APP=/path/to/orca` runs the same tests against a packaged build; the keyboard shortcut's install and remove run only there, through a fake `gsettings` (`e2e-desktop/fake-gsettings`). `npm run desktop:ram -- --scenario=tray|companion|companion-hidden|world|world+companion|closed` measures idle memory.
 
 ## Known limits
 
-- No backend. History, your profile, diary, dreams and preferences are per device.
+- No backend. History, your profile, diary, dreams and preferences are per device. The desktop app and the browser keep separate data.
 - No authentication. `AppShell` is the place to add an auth boundary.
 - Time per module is measured on this device only, and only while a module is visible and you're active.
 - The desktop shell targets Linux. Fonts still load from Google, so the first paint waits on that request when offline.

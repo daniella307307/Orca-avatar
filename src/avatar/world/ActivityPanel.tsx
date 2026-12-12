@@ -1,4 +1,5 @@
-import { clearActivityHistory, dayKey, useActivityHistory } from '../../activity/history';
+import { clearActivityHistory, useActivityHistory } from '../../activity/history';
+import { dayKey } from '../../activity/historyLog';
 import type { ModuleNames } from '../../activity/labels';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { launchAction, parseLaunchIntent } from './launch';
+import { launchAction, parseLaunchIntent, profileDir } from './launch';
 
 describe('launch arguments', () => {
   it('parses --hidden and --toggle anywhere in argv', () => {
@@ -18,5 +18,10 @@ describe('launch arguments', () => {
     expect(launchAction({ hidden: false, toggle: true })).toBe('toggle');
     expect(launchAction({ hidden: true, toggle: false })).toBe('none');
     expect(launchAction({ hidden: true, toggle: true })).toBe('none');
+  });
+
+  it('one profile folder, and so one single-instance lock, for a source checkout and the installed app; a given --user-data-dir wins', () => {
+    expect(profileDir('/home/me/.config', false)).toBe('/home/me/.config/com.orca.app');
+    expect(profileDir('/home/me/.config', true)).toBeNull();
   });
 });

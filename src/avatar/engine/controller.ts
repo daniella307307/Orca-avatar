@@ -46,7 +46,7 @@ export const reportClipFinished = (token: number) => dispatchAvatar({ type: 'fin
  * Connects the engine to an activity bus and drives time. One tick per second
  * handles sustained-state timeouts; an exact timer ends each performance.
  */
-export function connectAvatarEngine(bus: ActivityBus): () => void {
+export function connectAvatarEngine(bus: Pick<ActivityBus, 'subscribe'>): () => void {
   let finishTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleFinish = () => {
     clearTimeout(finishTimer);

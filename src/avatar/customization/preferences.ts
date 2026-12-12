@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { jsonStorage } from '../../platform/storage';
+import { jsonStorage, shareStore } from '../../platform/storage';
 import { DEFAULT_LOOK, parseLook, type AvatarLook, type EnvironmentId } from './catalog';
 
 export type DockSide = 'left' | 'right';
@@ -75,7 +75,7 @@ const DEFAULTS: MusePreferences = {
  * Muse preferences. Persisted through `jsonStorage`, which a host app can
  * point at its own user-preferences API.
  */
-export const useMusePreferences = create<MusePreferences & MuseActions>()(
+export const useMusePreferences = shareStore(create<MusePreferences & MuseActions>()(
   persist(
     (set) => ({
       ...DEFAULTS,
@@ -122,4 +122,4 @@ export const useMusePreferences = create<MusePreferences & MuseActions>()(
       },
     },
   ),
-);
+));

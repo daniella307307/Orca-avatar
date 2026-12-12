@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { jsonStorage } from '../../platform/storage';
+import { jsonStorage, shareStore } from '../../platform/storage';
 
 export const STICKERS = ['🌙', '🌸', '⭐', '🍓', '☁️', '🦋', '🍵', '💌'] as const;
 export type Sticker = (typeof STICKERS)[number];
@@ -38,7 +38,7 @@ export function parseEntries(raw: unknown): DiaryEntry[] {
  * Your diary. Saving emits nothing: typing already shows up as "editing" and the
  * words never reach the activity bus or its history.
  */
-export const useDiary = create<DiaryState>()(
+export const useDiary = shareStore(create<DiaryState>()(
   persist(
     (set) => ({
       entries: [],
@@ -56,4 +56,4 @@ export const useDiary = create<DiaryState>()(
       merge: (persisted, current) => ({ ...current, entries: parseEntries((persisted as { entries?: unknown } | null)?.entries) }),
     },
   ),
-);
+));

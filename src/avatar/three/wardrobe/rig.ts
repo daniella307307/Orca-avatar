@@ -200,14 +200,3 @@ export class WardrobeRig {
     this.garments.clear();
   }
 }
-
-/**
- * Lets tests and tools see what is on screen without reading pixels: the
- * document element carries one comma-separated id list per live rig.
- */
-const live = new Map<object, readonly string[]>();
-export function publishRendered(owner: object, ids: readonly string[] | null): void {
-  if (ids) live.set(owner, ids);
-  else live.delete(owner);
-  document.documentElement.dataset.wardrobeItems = [...live.values()].map((l) => l.join(',')).join('|');
-}

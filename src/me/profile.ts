@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { jsonStorage } from '../platform/storage';
+import { jsonStorage, shareStore } from '../platform/storage';
 
 export const VIBES = [
   { id: 'dreamy', label: 'Dreamy', emoji: '🌙' },
@@ -69,7 +69,7 @@ interface ProfileActions {
 }
 
 /** What you chose to tell ORCA about yourself. Stays in this browser. */
-export const useProfile = create<Profile & ProfileActions>()(
+export const useProfile = shareStore(create<Profile & ProfileActions>()(
   persist(
     (set) => ({
       ...DEFAULT_PROFILE,
@@ -83,7 +83,7 @@ export const useProfile = create<Profile & ProfileActions>()(
       merge: (persisted, current) => ({ ...current, ...parseProfile(persisted) }),
     },
   ),
-);
+));
 
 export const useName = () => useProfile((s) => displayName(s));
 export const useTwinName = () => useProfile((s) => displayTwinName(s));

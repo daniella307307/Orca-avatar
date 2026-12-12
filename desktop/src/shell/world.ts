@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron';
+import { IPC, type WorldRoute } from '../../../src/platform/contract';
 import { APP_ORIGIN } from './appProtocol';
 
 export interface WorldOptions {
@@ -9,8 +10,8 @@ export interface WorldOptions {
 }
 
 export interface World {
-  /** Creates the window if needed, then shows and focuses it. */
-  show(): void;
+  /** Creates the window if needed, then shows and focuses it, on `route` when given. */
+  show(route?: WorldRoute): void;
 }
 
 /**
@@ -19,8 +20,12 @@ export interface World {
  */
 export function createWorld(options: WorldOptions): World {
   let win: BrowserWindow | null = null;
+  /** Whether the page listens for `orca:navigate`. It subscribes as its scripts run, so it does once it has loaded. */
+  let loaded = false;
+  /** The last page main asked for before then. A message sent earlier would reach no listener. */
+  let waiting: WorldRoute | null = null;
 
-  const build = (): BrowserWindow => {
+  const build = (route: WorldRoute | '/'): BrowserWindow => {
     const created = new BrowserWindow({
       width: 1280,
       height: 800,
@@ -46,14 +51,29 @@ export function createWorld(options: WorldOptions): World {
     created.on('closed', () => {
       if (win === created) win = null;
     });
-    void created.loadURL(`${APP_ORIGIN}/`);
+    created.webContents.on('did-start-loading', () => {
+      if (win === created) loaded = false;
+    });
+    created.webContents.on('did-finish-load', () => {
+      if (win !== created) return;
+      loaded = true;
+      if (waiting) created.webContents.send(IPC.navigate, waiting);
+      waiting = null;
+    });
+    void created.loadURL(`${APP_ORIGIN}${route}`);
     return created;
   };
 
   return {
-    show() {
-      if (win === null || win.isDestroyed()) win = build();
-      else {
+    show(route) {
+      if (win === null || win.isDestroyed()) {
+        loaded = false;
+        waiting = null;
+        win = build(route ?? '/');
+      } else {
+        // An open world keeps its state and just changes page; one still loading changes page once it has loaded.
+        if (route && loaded) win.webContents.send(IPC.navigate, route);
+        else if (route) waiting = route;
         if (win.isMinimized()) win.restore();
         if (options.visible) win.show();
         win.focus();

@@ -18,7 +18,8 @@ import { applyTints } from './tint';
 import { DEFAULT_OUTFIT } from '../../../wardrobe/registry';
 import type { Outfit } from '../../../wardrobe/types';
 import { devOutfitOverride } from '../wardrobe/devOutfit';
-import { publishRendered, WardrobeRig } from '../wardrobe/rig';
+import { publishRendered } from '../../rendered';
+import { WardrobeRig } from '../wardrobe/rig';
 import { resolveWorn } from '../wardrobe/worn';
 
 /** Tint for stand-in parts that no worn item colours (they are hidden then anyway). */

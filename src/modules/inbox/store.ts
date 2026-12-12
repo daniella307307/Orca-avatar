@@ -2,16 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { activityBus } from '../../activity/bus';
 import type { NotificationCategory } from '../../activity/events';
-import { jsonStorage } from '../../platform/storage';
-
-export interface OrcaNotification {
-  id: string;
-  category: NotificationCategory;
-  title: string;
-  body: string;
-  at: number;
-  read: boolean;
-}
+import { jsonStorage, shareStore } from '../../platform/storage';
+import { MAX_NOTIFICATIONS, NOTIFICATIONS_KEY, type OrcaNotification } from './notification';
 
 interface NotificationState {
   items: OrcaNotification[];
@@ -21,13 +13,13 @@ interface NotificationState {
   clear(): void;
 }
 
-export const useNotifications = create<NotificationState>()(
+export const useNotifications = shareStore(create<NotificationState>()(
   persist(
     (set) => ({
       items: [],
       notify: (category, title, body) => {
         const at = Date.now();
-        set((s) => ({ items: [{ id: crypto.randomUUID(), category, title, body, at, read: false }, ...s.items].slice(0, 100) }));
+        set((s) => ({ items: [{ id: crypto.randomUUID(), category, title, body, at, read: false }, ...s.items].slice(0, MAX_NOTIFICATIONS) }));
         // Only the category reaches the avatar; the title and body stay here.
         activityBus.emit({ type: 'notification.received', category });
       },
@@ -35,8 +27,8 @@ export const useNotifications = create<NotificationState>()(
       markAllRead: () => set((s) => ({ items: s.items.map((n) => ({ ...n, read: true })) })),
       clear: () => set({ items: [] }),
     }),
-    { name: 'orca.notifications.v1', storage: jsonStorage, partialize: ({ items }) => ({ items }) },
+    { name: NOTIFICATIONS_KEY, storage: jsonStorage, partialize: ({ items }) => ({ items }) },
   ),
-);
+));
 
 export const useUnreadCount = () => useNotifications((s) => s.items.filter((n) => !n.read).length);

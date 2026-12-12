@@ -1,12 +1,52 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type IpcInvokes, type OrcaBridge } from '../../src/platform/contract';
+import { IPC, type IpcEvents, type IpcInvokes, type IpcSends, type IpcSyncCalls, type OrcaBridge } from '../../src/platform/contract';
+import { createReplica } from '../../src/platform/replica';
 
 // A sandboxed preload may only require 'electron', so this file is bundled into one CommonJS file.
 const invoke = <K extends keyof IpcInvokes>(channel: K, ...args: IpcInvokes[K]['args']): Promise<IpcInvokes[K]['result']> =>
   ipcRenderer.invoke(channel, ...args) as Promise<IpcInvokes[K]['result']>;
+const sendSync = <K extends keyof IpcSyncCalls>(channel: K, ...args: IpcSyncCalls[K]['args']): IpcSyncCalls[K]['result'] =>
+  ipcRenderer.sendSync(channel, ...args) as IpcSyncCalls[K]['result'];
+const send = <K extends keyof IpcSends>(channel: K, payload: IpcSends[K]): void => ipcRenderer.send(channel, payload);
+const on = <K extends keyof IpcEvents>(channel: K, listener: (payload: IpcEvents[K]) => void): (() => void) => {
+  const wrapped = (_event: Electron.IpcRendererEvent, payload: IpcEvents[K]) => listener(payload);
+  ipcRenderer.on(channel, wrapped);
+  return () => void ipcRenderer.removeListener(channel, wrapped);
+};
+
+// Taken before any page script runs, so the page's stores hydrate from it at import time, as they would from localStorage.
+const replica = createReplica(sendSync(IPC.stateSnapshot), (write) => send(IPC.stateWrite, write));
+on(IPC.stateChanged, (change) => replica.applyRemote(change));
+on(IPC.stateAck, (ack) => replica.acknowledge(ack));
 
 const bridge: OrcaBridge = {
   appInfo: () => invoke(IPC.appInfo),
+  storage: {
+    getItem: (key) => replica.getItem(key),
+    setItem: (key, value) => replica.setItem(key, value),
+    removeItem: (key) => replica.removeItem(key),
+    onChange: (listener) => replica.onChange(listener),
+  },
+  activity: {
+    send: (record) => send(IPC.activity, record),
+    onRelay: (listener) => on(IPC.activityRelay, listener),
+    clearHistory: () => send(IPC.historyClear, null),
+    takeHeld: () => invoke(IPC.heldActivity),
+  },
+  claimOnce: (key) => sendSync(IPC.claimOnce, key),
+  startupGreeting: () => invoke(IPC.startupGreeting),
+  reminders: {
+    list: () => invoke(IPC.remindersList),
+    add: (reminder) => invoke(IPC.remindersAdd, reminder),
+    remove: (id) => invoke(IPC.remindersRemove, id),
+    onChange: (listener) => on(IPC.remindersChanged, listener),
+  },
+  shortcut: {
+    status: () => invoke(IPC.shortcutStatus),
+    install: (binding) => invoke(IPC.shortcutInstall, binding),
+    remove: () => invoke(IPC.shortcutRemove),
+  },
+  onNavigate: (listener) => on(IPC.navigate, listener),
 };
 
 contextBridge.exposeInMainWorld('orca', bridge);

@@ -28,7 +28,7 @@ export function describeActivity(event: ActivityEvent, modules: ModuleNames): st
     case 'session.resumed':
       return 'Came back to ORCA';
     case 'route.changed':
-      return `Visited ${modules[event.module] ?? 'a module'}`;
+      return `Visited ${(Object.hasOwn(modules, event.module) && modules[event.module]) || 'a module'}`;
     case 'editing.started':
       return 'Wrote something';
     case 'reading.started':

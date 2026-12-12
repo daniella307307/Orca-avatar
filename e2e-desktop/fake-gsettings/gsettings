@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+// A stand-in for gsettings, put first on PATH by the shortcut test. State lives in the JSON file
+// $FAKE_GSETTINGS_STATE and every call is appended to "$FAKE_GSETTINGS_STATE.log"; dconf is never touched.
+// Each set and reset first runs through the real gsettings on the memory backend, so a value of the wrong
+// type fails here as it would for real. The repo's package.json makes this file an ES module.
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+const file = process.env.FAKE_GSETTINGS_STATE;
+if (!file) {
+  process.stderr.write('FAKE_GSETTINGS_STATE is not set\n');
+  process.exit(2);
+}
+const args = process.argv.slice(2);
+fs.appendFileSync(`${file}.log`, `${JSON.stringify(args)}\n`);
+const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+const [verb, schema, key, value] = args;
+const id = `${schema} ${key}`;
+
+if (verb === 'get') {
+  process.stdout.write(`${state[id] ?? (key === 'custom-keybindings' ? '@as []' : "''")}\n`);
+} else if (verb === 'set' || verb === 'reset') {
+  try {
+    execFileSync('/usr/bin/gsettings', args, { env: { ...process.env, GSETTINGS_BACKEND: 'memory' }, stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (error) {
+    process.stderr.write(String(error.stderr ?? error));
+    process.exit(1);
+  }
+  if (verb === 'set') state[id] = value;
+  else delete state[id];
+  fs.writeFileSync(file, JSON.stringify(state, null, 1));
+} else {
+  process.stderr.write(`fake gsettings: unsupported ${verb}\n`);
+  process.exit(1);
+}

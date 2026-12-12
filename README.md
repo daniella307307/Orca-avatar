@@ -47,12 +47,19 @@ npm run desktop:deb   # builds desktop/release/orca_<version>_amd64.deb
 ```
 
 - `npm run desktop` passes `--no-sandbox` because Ubuntu 23.10 and later block Electron's sandbox until AppArmor allows it. The `.deb` installs that rule, keeps the sandbox on, and passes `--ozone-platform=x11` on every launch. To try the package, run `sudo apt install ./desktop/release/orca_*.deb` yourself.
-- Closing the window keeps ORCA in the tray. Use the tray menu to open the world again, to turn "Start on login" on or off, or to quit. A second launch of `orca` shows the existing window instead of starting another copy.
-- `orca --hidden` starts in the tray with no window. `orca --toggle` shows the window.
+- Closing the world window keeps ORCA in the tray. A second launch of `orca` shows the world again instead of starting another copy.
+- Your twin also floats on the desktop as a small companion: always on top, on every workspace, out of the taskbar. Drag her by the little handle under her feet. She opens where you left her, or in the bottom-right corner.
+- `orca --toggle` shows or hides the companion. Whether she is shown is remembered.
+- `orca --hidden` starts with no world window. The companion still appears if she was showing last time.
+- The tray menu has Open world, Show companion, Greet me at startup, Start on login, Set up a keyboard shortcut… and Quit. With "Greet me at startup" on (the default), she waves and says hello once when ORCA starts.
+- **Reminders.** The Inbox has a Reminders section in the desktop app: write what to be reminded of, then press In 10 minutes, In 1 hour or Tomorrow at 9:00, or pick a time. ORCA reminds you even with every window closed, as long as it runs in the tray: a desktop notification from ORCA with Snooze 10 min and Done, an inbox entry, and her "Psst, you have a reminder." (in the next window you see, if none was on screen). Clicking the notification opens the Inbox. A reminder that came due while ORCA was not running shows at the next start, marked late. The browser app has no reminders, because a closed tab cannot fire one.
+- **Keyboard shortcut.** "Set up a keyboard shortcut…" in the tray shows exactly what it will add to GNOME (one custom shortcut, "ORCA companion", running `orca --toggle`) and lets you pick the keys (`<Super><Alt>o` by default) before you confirm. Your other shortcuts are kept. "Remove keyboard shortcut" in the tray takes it out again; so does GNOME Settings, Keyboard, Custom Shortcuts. Installed app on GNOME only.
 - "Start on login" is off until you tick it. It writes `~/.config/autostart/com.orca.app.desktop`, and only works in the installed app.
+- The desktop app keeps its data in `~/.local/share/orca/orca.db`, separate from the browser app. It starts empty.
+- `npm run desktop` and the installed app share that data file and run as one instance, with one profile folder, `~/.config/com.orca.app`. Whichever starts second hands its command line to the one already running and quits, so a source checkout does not run next to the installed app.
 - The browser app is unchanged and does not need any of this.
 
-How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#desktop-shell) and [ADR 0001](docs/adr/0001-desktop-shell.md).
+How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#desktop-shell), [ADR 0001](docs/adr/0001-desktop-shell.md) and [ADR 0004](docs/adr/0004-shared-state.md).
 
 ## How it fits together
 
@@ -93,8 +100,9 @@ She never infers mood, never scores productivity, and milestones never reward wo
 ## Privacy
 
 - Events carry categories only: no titles, record contents, names or IDs. The TypeScript types enforce this.
-- Your diary entries, dreams, name and favourites are stored only in this browser and never enter the activity history. The timeline shows generic labels such as "Visited Dreams" or "Wrote something". Unknown module ids are never echoed.
+- Your diary entries, dreams, name and favourites are stored only on this device (in the browser, or in the desktop app's data file) and never enter the activity history. The timeline shows generic labels such as "Visited Dreams" or "Wrote something". Unknown module ids are never echoed.
 - Activity history is kept for 14 days and can be cleared from the Activity panel. There is no backend.
+- A reminder's text stays in the desktop app's data file, its inbox entry and your desktop's notification. Your twin and the activity history only learn that a reminder arrived.
 
 ## Performance
 
