@@ -64,6 +64,22 @@ const bridge: OrcaBridge = {
   },
   companion: {
     setExpanded: (expanded) => invoke(IPC.companionExpand, expanded),
+    openWorld: (route) => invoke(IPC.companionOpenWorld, route),
+  },
+  voice: {
+    status: () => invoke(IPC.voiceStatus),
+    setEnabled: (enabled) => invoke(IPC.voiceSetEnabled, enabled),
+    download: () => invoke(IPC.voiceDownload),
+    cancelDownload: () => invoke(IPC.voiceCancelDownload),
+    listen: () => invoke(IPC.voiceListen),
+    finish: () => invoke(IPC.voiceFinish),
+    cancel: () => invoke(IPC.voiceCancel),
+    microphoneFailed: () => invoke(IPC.voiceMicrophoneFailed),
+    setRate: (rate) => invoke(IPC.voiceSetRate, rate),
+    pushAudio: (samples) => send(IPC.voiceAudio, samples),
+    played: (utterance) => send(IPC.voicePlayed, utterance),
+    onChange: (listener) => on(IPC.voiceChanged, listener),
+    onSpeech: (listener) => on(IPC.voiceSpeech, listener),
   },
 };
 

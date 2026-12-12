@@ -45,7 +45,6 @@ export type StateAck =
 export const COMPANION_SHOWN_KEY = 'orca.companion.shown';
 
 /** Keys only the main process writes. Windows read them and follow its broadcasts. */
-/** Keys only the main process writes. Windows read them and follow its broadcasts. */
 export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY];
 
 /** Storage keys windows may use. Main refuses anything else, so a page cannot touch shell settings. */
@@ -94,7 +93,8 @@ export type ShortcutError = 'unavailable' | 'bad-binding' | 'unreadable' | 'fail
 export type ShortcutResult = { readonly ok: true; readonly status: ShortcutStatus } | { readonly ok: false; readonly error: ShortcutError };
 
 /** World pages main may open on its own: a notification click, a tray item, her `open_world` tool. */
-export type WorldRoute = '/' | '/diary' | '/dreams' | '/inbox' | '/muse' | '/shortcut';
+export const WORLD_ROUTES = ['/', '/diary', '/dreams', '/inbox', '/muse', '/shortcut', '/voice'] as const;
+export type WorldRoute = (typeof WORLD_ROUTES)[number];
 
 /** One line of the chat, as the companion shows it. Main derives these from what it stored; pages never see the API's content. */
 export interface ChatEntry {
@@ -197,6 +197,69 @@ export type SaveKeyError = 'no-keyring' | 'bad-key';
 export type SaveKeyResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: SaveKeyError };
 export type SetModelResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: 'bad-model' };
 
+/** What a speech model does. Voice needs exactly one of each. */
+export type VoiceRole = 'vad' | 'stt' | 'tts';
+
+export type VoiceModelState = 'absent' | 'downloading' | 'ready' | 'failed';
+
+export type VoiceDownloadFailure = 'network' | 'checksum' | 'unpack' | 'disk';
+
+export interface VoiceModel {
+  readonly id: string;
+  readonly role: VoiceRole;
+  readonly name: string;
+  readonly purpose: string;
+  /** Everything one download fetches, in bytes. */
+  readonly bytes: number;
+  readonly licence: string;
+  /** The host the download comes from, such as github.com. */
+  readonly source: string;
+  readonly state: VoiceModelState;
+  /** Bytes fetched so far while `downloading`. */
+  readonly received: number;
+  /** Set while `failed`. */
+  readonly failure: VoiceDownloadFailure | null;
+}
+
+/**
+ * Where voice is, in one word. `off` is the default. `needs-models` means it is on but a model is missing.
+ * The microphone is open in `listening` (waiting for speech) and `hearing` (speech has begun), and in no other
+ * phase. `speaking` runs from when her turn starts until her last word has played.
+ */
+export type VoicePhase = 'off' | 'needs-models' | 'starting' | 'ready' | 'listening' | 'hearing' | 'transcribing' | 'speaking' | 'failed';
+
+/**
+ * What went wrong last, shown until the next command. `not-heard`, `busy`, `engine` (what was heard could not be
+ * turned into text) and `too-long` end one try, leave voice `ready` and clear themselves. `microphone` leaves it
+ * `ready` too; the others come with `failed` or `needs-models`.
+ */
+export type VoiceProblem = 'microphone' | 'download' | 'models' | 'process' | 'not-heard' | 'busy' | 'engine' | 'too-long';
+
+/** Voice as every window sees it. Main owns it; windows follow `voiceChanged`. */
+export interface VoiceStatus {
+  readonly enabled: boolean;
+  readonly phase: VoicePhase;
+  readonly problem: VoiceProblem | null;
+  /** The model chosen for each role. */
+  readonly models: readonly VoiceModel[];
+  /** Speaking speed, as a multiple of her normal pace. */
+  readonly rate: number;
+}
+
+/** The microphone sends this many 16 kHz samples at a time, which is what the voice-activity model takes. */
+export const VOICE_FRAME = 512;
+export const VOICE_SAMPLE_RATE = 16_000;
+
+export const VOICE_RATE = { min: 0.6, max: 1.6, normal: 1 } as const;
+
+/** A piece of her spoken reply for the companion to play. An utterance is one sentence; `last` closes it. */
+export interface VoiceSpeech {
+  readonly utterance: number;
+  readonly samples: Float32Array;
+  readonly sampleRate: number;
+  readonly last: boolean;
+}
+
 /** Side effects that must happen once per app, however many windows start at the same moment. */
 export type OnceKey = 'welcome';
 export const ONCE_KEYS: readonly OnceKey[] = ['welcome'];
@@ -234,6 +297,20 @@ export const IPC = {
   assistantSetRetention: 'orca:assistant-set-retention',
   assistantSetModel: 'orca:assistant-set-model',
   companionExpand: 'orca:companion-expand',
+  companionOpenWorld: 'orca:companion-open-world',
+  voiceStatus: 'orca:voice-status',
+  voiceSetEnabled: 'orca:voice-set-enabled',
+  voiceDownload: 'orca:voice-download',
+  voiceCancelDownload: 'orca:voice-cancel-download',
+  voiceListen: 'orca:voice-listen',
+  voiceFinish: 'orca:voice-finish',
+  voiceCancel: 'orca:voice-cancel',
+  voiceMicrophoneFailed: 'orca:voice-microphone-failed',
+  voiceSetRate: 'orca:voice-set-rate',
+  voiceAudio: 'orca:voice-audio',
+  voicePlayed: 'orca:voice-played',
+  voiceChanged: 'orca:voice-changed',
+  voiceSpeech: 'orca:voice-speech',
 } as const;
 
 /** Arguments and result of each `ipcRenderer.invoke` channel. */
@@ -258,6 +335,16 @@ export interface IpcInvokes {
   readonly [IPC.assistantSetRetention]: { readonly args: readonly [RetentionDays]; readonly result: AssistantStatus };
   readonly [IPC.assistantSetModel]: { readonly args: readonly [ChatModel]; readonly result: SetModelResult };
   readonly [IPC.companionExpand]: { readonly args: readonly [boolean]; readonly result: void };
+  readonly [IPC.companionOpenWorld]: { readonly args: readonly [WorldRoute]; readonly result: void };
+  readonly [IPC.voiceStatus]: { readonly args: readonly []; readonly result: VoiceStatus };
+  readonly [IPC.voiceSetEnabled]: { readonly args: readonly [boolean]; readonly result: void };
+  readonly [IPC.voiceDownload]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceCancelDownload]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceListen]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceFinish]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceCancel]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceMicrophoneFailed]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceSetRate]: { readonly args: readonly [number]; readonly result: void };
 }
 
 /** Arguments and result of each `ipcRenderer.sendSync` channel. Only for what must be known before the page goes on. */
@@ -272,6 +359,10 @@ export interface IpcSends {
   readonly [IPC.stateWrite]: StateWrite;
   readonly [IPC.activity]: ActivityRecord;
   readonly [IPC.historyClear]: null;
+  /** One microphone frame of `VOICE_FRAME` samples, from the companion while she listens. */
+  readonly [IPC.voiceAudio]: Float32Array;
+  /** The companion finished playing this utterance, or main told it to drop the queue. */
+  readonly [IPC.voicePlayed]: number;
 }
 
 /** Messages from main to a window. They arrive in the order main sent them. */
@@ -283,6 +374,9 @@ export interface IpcEvents {
   readonly [IPC.remindersChanged]: readonly Reminder[];
   readonly [IPC.navigate]: WorldRoute;
   readonly [IPC.chatEvent]: ChatEvent;
+  readonly [IPC.voiceChanged]: VoiceStatus;
+  /** Only the companion receives these: it plays them. */
+  readonly [IPC.voiceSpeech]: VoiceSpeech;
 }
 
 /** Synchronous storage over main's shared values. Same shape as zustand's `StateStorage`. */
@@ -350,6 +444,36 @@ export interface AssistantLink {
 export interface CompanionLink {
   /** Grows her window into the chat, or back. Only her own page may ask. */
   setExpanded(expanded: boolean): Promise<void>;
+  /** Brings the world window to one of its pages, as for "Set up voice". Only her own page may ask. */
+  openWorld(route: WorldRoute): Promise<void>;
+}
+
+/**
+ * Talking to her. Speech is turned into text and back on this computer by a process main runs; pages only
+ * capture microphone frames while she listens and play the audio main sends. Main owns every state.
+ */
+export interface VoiceLink {
+  status(): Promise<VoiceStatus>;
+  /** Voice is off until this is called. Turning it on starts her speech process; turning it off ends it. */
+  setEnabled(enabled: boolean): Promise<void>;
+  /** Fetches every model still missing, one after another. */
+  download(): Promise<void>;
+  cancelDownload(): Promise<void>;
+  /** Opens the microphone for one utterance. */
+  listen(): Promise<void>;
+  /** Stops listening and transcribes what was heard now. */
+  finish(): Promise<void>;
+  /** Stops listening, speaking and the chat turn. */
+  cancel(): Promise<void>;
+  /** The page could not open the microphone. */
+  microphoneFailed(): Promise<void>;
+  setRate(rate: number): Promise<void>;
+  /** One frame of `VOICE_FRAME` samples at `VOICE_SAMPLE_RATE`. Main drops frames while she is not listening. */
+  pushAudio(samples: Float32Array): void;
+  /** The utterance finished playing, or its queue was dropped. */
+  played(utterance: number): void;
+  onChange(listener: (status: VoiceStatus) => void): () => void;
+  onSpeech(listener: (speech: VoiceSpeech) => void): () => void;
 }
 
 /** What the preload exposes as `window.orca`. Nothing else is exposed. */
@@ -368,9 +492,10 @@ export interface OrcaBridge {
   readonly chat: ChatLink;
   readonly assistant: AssistantLink;
   readonly companion: CompanionLink;
+  readonly voice: VoiceLink;
 }
 
 /** Runtime list of the bridge's keys; the type check below keeps it in step with `OrcaBridge`. */
-export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion'] as const satisfies readonly (keyof OrcaBridge)[];
+export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice'] as const satisfies readonly (keyof OrcaBridge)[];
 type MissingBridgeKeys = Exclude<keyof OrcaBridge, (typeof ORCA_BRIDGE_KEYS)[number]>;
 export const bridgeKeysAreComplete: MissingBridgeKeys extends never ? true : never = true;

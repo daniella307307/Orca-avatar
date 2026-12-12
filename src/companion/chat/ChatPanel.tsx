@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatEvent, type ChatLink } from '../../platform/contract';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatEvent, type ChatLink, type VoiceLink } from '../../platform/contract';
+import { CancelButton } from '../../voice/CancelButton';
+import { voiceBubble } from '../../voice/labels';
+import { MicButton } from '../../voice/MicButton';
+import { useVoiceStatus } from '../../voice/useVoiceStatus';
 import { ChatSettings } from './ChatSettings';
 import { EMPTY_CHAT, fromSnapshot, PROBLEM_LINES, reduceChat, visibleLines, type ChatState } from './model';
 import s from './Chat.module.css';
@@ -42,11 +46,14 @@ export interface ChatPanelProps {
   readonly chat: ChatLink;
   readonly assistant: AssistantLink;
   readonly twinName: string;
+  readonly voice?: { readonly link: VoiceLink; readonly openSetup: () => void };
 }
 
 /** Her chat: the conversation, the composer, and the chat settings behind a button. */
-export function ChatPanel({ chat, assistant, twinName }: ChatPanelProps) {
+export function ChatPanel({ chat, assistant, twinName, voice }: ChatPanelProps) {
   const state = useChat(chat);
+  const voiceStatus = useVoiceStatus(voice?.link ?? null);
+  const voiceLine = voiceStatus && voiceBubble(voiceStatus);
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -85,7 +92,7 @@ export function ChatPanel({ chat, assistant, twinName }: ChatPanelProps) {
     }
   };
 
-  if (settings) return <ChatSettings assistant={assistant} chat={chat} onDone={() => setSettings(false)} />;
+  if (settings) return <ChatSettings assistant={assistant} chat={chat} onDone={() => setSettings(false)} onOpenVoice={voice?.openSetup} />;
 
   return (
     <section className={s.chat} aria-label={`Chat with ${twinName}`}>
@@ -124,6 +131,11 @@ export function ChatPanel({ chat, assistant, twinName }: ChatPanelProps) {
         )}
       </ol>
       <p className={s.notice}>{NOTICE}</p>
+      {voiceLine && (
+        <p className={s.voiceLine} role="status">
+          {voiceLine}
+        </p>
+      )}
       <form
         className={s.composer}
         onSubmit={(event) => {
@@ -144,6 +156,8 @@ export function ChatPanel({ chat, assistant, twinName }: ChatPanelProps) {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKey}
         />
+        {voice && <CancelButton voice={voice.link} status={voiceStatus} className={s.mic} />}
+        {voice && <MicButton voice={voice.link} status={voiceStatus} twinName={twinName} onSetup={voice.openSetup} className={s.mic} />}
         {busy ? (
           <button type="button" className={s.stop} onClick={() => void chat.stop()}>
             Stop

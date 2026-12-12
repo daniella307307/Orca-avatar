@@ -48,15 +48,23 @@ export interface Names {
   readonly person: string | null;
 }
 
+export interface TurnMode {
+  readonly spoken: boolean;
+}
+
 /**
  * The context note appended after each of their messages as a `role: "system"` message. It is
- * never edited afterwards, so the prefix of every later request stays as it was. The mode
- * (Coding, Studying...) joins it in Phase 7a.
+ * never edited afterwards, so the prefix of every later request stays as it was. A spoken turn
+ * says so here and not in the persona: the persona is the frozen prefix, and a voice turn is
+ * one message at a time. The mode (Coding, Studying...) joins it in Phase 7a.
  */
-export function contextNote(now: number, names: Names): string {
+export function contextNote(now: number, names: Names, { spoken }: TurnMode = { spoken: false }): string {
   return [
     `Local time: ${spokenTime(now)} (${localIso(now)}, ${localTimeZone()}).`,
     `Your name: ${names.twin}.`,
     names.person ? `Their name: ${names.person}.` : 'They have not set a name.',
+    ...(spoken
+      ? ['They said this message aloud and your reply will be read aloud to them. Answer in one to three short, plain sentences, with no lists, headings, links, emoji or other formatting.']
+      : []),
   ].join('\n');
 }

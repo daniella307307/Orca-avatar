@@ -128,6 +128,21 @@ describe('a plain turn', () => {
     expect(events.filter((e) => e.type === 'streaming').at(-1)).toMatchObject({ type: 'streaming', text: 'Hello Ada!' });
   });
 
+  it('tells her in the context note, and only there, that a spoken turn will be read aloud', async () => {
+    boot(steps(reply(thinking(0), text('Hello, Ada.')), reply(thinking(1), text('Typed back.'))));
+    expect(engine.send('Hello out loud', { spoken: true })).toEqual({ ok: true });
+    await engine.idle();
+    now += 60_000;
+    await say('Now typed');
+    const [first, second] = requests() as [Sent, Sent];
+    const notes = (sent: Sent) => sent.messages.filter((m) => m.role === 'system').map((m) => String(m.content));
+    expect(notes(first)).toEqual([expect.stringContaining('read aloud')]);
+    expect(notes(second)).toEqual([notes(first)[0], expect.not.stringContaining('read aloud')]);
+    expect(JSON.stringify(first.system)).toBe(JSON.stringify(second.system));
+    expect(JSON.stringify(first.system) + JSON.stringify(first.tools)).not.toContain('read aloud');
+    expect(shown()[0]).toEqual(['user', 'Hello out loud']);
+  });
+
   it('refuses an empty message, one too long, and one while she is answering', async () => {
     boot(steps({ ...reply(text('One moment')), hang: true }));
     expect(engine.send('   ')).toEqual({ ok: false, error: 'empty' });

@@ -1,5 +1,7 @@
 # Packaging for the ORCA desktop shell (docs/adr/0001-desktop-shell.md). `npm run desktop:deb` builds first.
-# Vite bundles the main process, preload and renderer, so no node_modules ship.
+# Vite bundles the main process, preload and renderer, so no node_modules ship, except the speech addon:
+# a native module cannot be bundled, so it ships as files and is unpacked from the asar, where its two
+# shared libraries sit beside it (it finds them from its own folder).
 appId: com.orca.app
 productName: ORCA
 executableName: orca
@@ -14,7 +16,14 @@ files:
   - desktop/out/**
   - desktop/assets/**
   - "!**/node_modules/**"
+  - node_modules/sherpa-onnx-node/**
+  - node_modules/sherpa-onnx-linux-x64/**
 asar: true
+asarUnpack:
+  - node_modules/sherpa-onnx-node/**
+  - node_modules/sherpa-onnx-linux-x64/**
+# The addon is N-API and prebuilt: nothing here compiles against Electron.
+npmRebuild: false
 linux:
   target: deb
   category: Utility

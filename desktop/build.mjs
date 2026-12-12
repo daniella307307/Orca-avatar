@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const external = ['electron', /^node:/];
 
-const bundle = (entry, format, fileName) =>
+// The speech addon is a native module: it stays a file in node_modules, found at run time from beside the bundle.
+const bundle = (entry, format, fileName, extra = []) =>
   build({
     configFile: false,
     logLevel: 'warn',
@@ -23,9 +24,10 @@ const bundle = (entry, format, fileName) =>
       sourcemap: false,
       lib: { entry: path.join(here, 'src', entry), formats: [format], fileName: () => fileName },
       // One file each, as Electron loads them; the SDK's lazy imports are inlined.
-      rollupOptions: { external, output: { inlineDynamicImports: true } },
+      rollupOptions: { external: [...external, ...extra], output: { inlineDynamicImports: true } },
     },
   });
 
 await bundle('main.ts', 'es', 'main.js');
 await bundle('preload.ts', 'cjs', 'preload.cjs');
+await bundle('voice/worker.ts', 'es', 'voice.js', ['sherpa-onnx-node']);

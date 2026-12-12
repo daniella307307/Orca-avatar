@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORCA_BRIDGE_KEYS, type AppInfo, type AssistantStatus, type OrcaBridge } from './contract';
+import { ORCA_BRIDGE_KEYS, type AppInfo, type AssistantStatus, type OrcaBridge, type VoiceStatus } from './contract';
 import { detectPlatform } from './index';
 import { createReplica } from './replica';
 
@@ -14,6 +14,7 @@ describe('platform detection', () => {
   it('is the desktop platform when the preload bridge exists, and forwards to it', async () => {
     const info: AppInfo = { name: 'ORCA', version: '1.2.3', electron: '45.0.0', packaged: true };
     const status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' };
+    const voice: VoiceStatus = { enabled: false, phase: 'off', problem: null, models: [], rate: 1 };
     const bridge: OrcaBridge = {
       appInfo: async () => info,
       storage: createReplica({ revision: 0, entries: { 'orca.me.v1': '{}' } }, () => undefined),
@@ -42,7 +43,22 @@ describe('platform detection', () => {
         setRetention: async () => status,
         setModel: async () => ({ ok: false, error: 'bad-model' }),
       },
-      companion: { setExpanded: async () => undefined },
+      companion: { setExpanded: async () => undefined, openWorld: async () => undefined },
+      voice: {
+        status: async () => voice,
+        setEnabled: async () => undefined,
+        download: async () => undefined,
+        cancelDownload: async () => undefined,
+        listen: async () => undefined,
+        finish: async () => undefined,
+        cancel: async () => undefined,
+        microphoneFailed: async () => undefined,
+        setRate: async () => undefined,
+        pushAudio: () => undefined,
+        played: () => undefined,
+        onChange: () => () => undefined,
+        onSpeech: () => () => undefined,
+      },
     };
     const p = detectPlatform({ orca: bridge });
     expect(p.kind).toBe('desktop');
@@ -52,6 +68,6 @@ describe('platform detection', () => {
   });
 
   it('lists exactly the keys the bridge needs', () => {
-    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion']);
+    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice']);
   });
 });

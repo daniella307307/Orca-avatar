@@ -39,7 +39,7 @@ const MODEL_NAMES: Readonly<Record<ChatModel, string>> = {
 const daysLabel = (days: RetentionDays) => (days === 1 ? '1 day' : days === 365 ? '1 year' : `${days} days`);
 
 /** Chat settings. The key goes to main once; this page only ever learns whether one is saved. */
-export function ChatSettings({ assistant, chat, onDone }: { assistant: AssistantLink; chat: ChatLink; onDone: () => void }) {
+export function ChatSettings({ assistant, chat, onDone, onOpenVoice }: { assistant: AssistantLink; chat: ChatLink; onDone: () => void; onOpenVoice?: () => void }) {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [key, setKey] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -158,6 +158,16 @@ export function ChatSettings({ assistant, chat, onDone }: { assistant: Assistant
           ))}
         </select>
       </label>
+
+      {onOpenVoice && (
+        <>
+          <h3>Voice</h3>
+          <p className={s.plain}>Talk to her out loud. Speech is turned into text on this computer, and only that text goes to Claude.</p>
+          <button type="button" className={s.tool} onClick={onOpenVoice}>
+            Voice settings…
+          </button>
+        </>
+      )}
 
       {note && (
         <p className={s.plain} role="status">

@@ -12,6 +12,7 @@ const DreamsPage = lazy(() => import('../modules/dreams/DreamsPage'));
 const InboxPage = lazy(() => import('../modules/inbox/InboxPage'));
 const MuseWorld = lazy(() => import('../avatar/world/MuseWorld'));
 const ShortcutPage = lazy(() => import('./ShortcutPage'));
+const VoicePage = lazy(() => import('../voice/VoicePage'));
 
 const page = (node: React.ReactNode) => <Suspense fallback={null}>{node}</Suspense>;
 
@@ -31,6 +32,7 @@ const router = createBrowserRouter([
       { path: '/muse', element: page(<TwinWorld />) },
       // The GNOME shortcut confirmation exists only in the desktop app; in a browser this path is not found.
       ...(platform.kind === 'desktop' ? [{ path: '/shortcut', element: page(<ShortcutPage link={platform.desktop.shortcut} />) }] : []),
+      ...(platform.kind === 'desktop' ? [{ path: '/voice', element: page(<VoicePage link={platform.desktop.voice} />) }] : []),
     ],
   },
 ]);

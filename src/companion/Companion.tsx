@@ -6,6 +6,10 @@ import { useSpeech } from '../avatar/useSpeech';
 import { useTwinName } from '../me/profile';
 import { platform } from '../platform';
 import type { DesktopCapabilities } from '../platform';
+import { CancelButton } from '../voice/CancelButton';
+import { voiceBubble } from '../voice/labels';
+import { MicButton } from '../voice/MicButton';
+import { useVoiceStatus } from '../voice/useVoiceStatus';
 import { ChatPanel } from './chat/ChatPanel';
 import s from './Companion.module.css';
 
@@ -20,6 +24,7 @@ export function Companion() {
   const twinName = useTwinName();
   const desktop = platform.kind === 'desktop' ? platform.desktop : null;
   const [expanded, setExpanded] = useState(false);
+  const voice = useVoiceStatus(desktop?.voice ?? null);
 
   // Main resizes the window first, so neither layout is ever drawn at the other's size for long.
   const expand = (next: boolean) => {
@@ -27,17 +32,22 @@ export function Companion() {
     void desktop.companion.setExpanded(next).then(() => setExpanded(next));
   };
 
-  if (expanded && desktop) return <ExpandedCompanion desktop={desktop} twinName={twinName} state={state} onCollapse={() => expand(false)} />;
+  const setUpVoice = () => void desktop?.companion.openWorld('/voice');
+
+  if (expanded && desktop) return <ExpandedCompanion desktop={desktop} twinName={twinName} state={state} onCollapse={() => expand(false)} onSetUpVoice={setUpVoice} />;
+  const bubble = (voice && voiceBubble(voice)) ?? speech;
 
   return (
     <main className={s.companion} data-state={state} aria-label={`${twinName}, your digital twin`}>
       <div className={s.bubbleSlot} role="status" aria-live="polite">
-        {speech && <p className={s.bubble}>{speech}</p>}
+        {bubble && <p className={s.bubble}>{bubble}</p>}
       </div>
       <div className={s.stage}>
         <MuseSurface framing="full" />
       </div>
       <div className={s.handle} title={`Drag to move ${twinName}`} />
+      {desktop && <MicButton voice={desktop.voice} status={voice} twinName={twinName} onSetup={setUpVoice} className={s.micButton} />}
+      {desktop && <CancelButton voice={desktop.voice} status={voice} className={s.cancelButton} />}
       {desktop && (
         <button type="button" className={s.chatButton} aria-label={`Chat with ${twinName}`} title={`Chat with ${twinName}`} onClick={() => expand(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -50,7 +60,7 @@ export function Companion() {
   );
 }
 
-function ExpandedCompanion({ desktop, twinName, state, onCollapse }: { desktop: DesktopCapabilities; twinName: string; state: string; onCollapse: () => void }) {
+function ExpandedCompanion({ desktop, twinName, state, onCollapse, onSetUpVoice }: { desktop: DesktopCapabilities; twinName: string; state: string; onCollapse: () => void; onSetUpVoice: () => void }) {
   return (
     <main className={`${s.companion} ${s.expanded}`} data-state={state} aria-label={`${twinName}, your digital twin`}>
       <header className={s.header}>
@@ -64,7 +74,7 @@ function ExpandedCompanion({ desktop, twinName, state, onCollapse }: { desktop: 
           </svg>
         </button>
       </header>
-      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} />
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} voice={{ link: desktop.voice, openSetup: onSetUpVoice }} />
       <MuseCanvasHost />
     </main>
   );

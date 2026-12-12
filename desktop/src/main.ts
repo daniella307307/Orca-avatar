@@ -1,5 +1,6 @@
 import { loadConfig } from '@anthropic-ai/sdk/lib/credentials';
-import { app, powerMonitor, protocol, screen } from 'electron';
+import { app, powerMonitor, protocol, screen, type WebContents } from 'electron';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MODULE_NAMES } from '../../src/app/modules';
@@ -22,8 +23,12 @@ import { installSecurity } from './shell/security';
 import { createShellSettings } from './shell/settings';
 import { createTray, type ShellTray } from './shell/tray';
 import { createWorld } from './shell/world';
-import { databasePath, openDatabase, type Database } from './state/db';
+import { dataHome, databasePath, openDatabase, type Database } from './state/db';
 import { createStateHub } from './state/hub';
+import { loadCatalog } from './voice/catalog';
+import { createVoice, type Voice } from './voice/controller';
+import { forkVoiceProcess } from './voice/process';
+import { createModelStore } from './voice/store';
 
 // All of this runs before `ready`. Do not `await` here: Electron defers `ready` until an ESM entry
 // finishes evaluating, so a top-level `await app.whenReady()` deadlocks (ADR 0001).
@@ -37,7 +42,11 @@ if (profile) app.setPath('userData', profile);
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
-installSecurity();
+let isCompanion = (_contents: WebContents): boolean => false;
+let voiceEnabled = (): boolean => false;
+installSecurity({ isCompanion: (contents) => isCompanion(contents), voiceEnabled: () => voiceEnabled() });
+
+const SPEECH_THREADS = 2;
 
 const resources = app.getAppPath(); // the repo in development, app.asar when packaged
 const launch: LaunchIntent = parseLaunchIntent(process.argv);
@@ -76,6 +85,7 @@ if (!app.requestSingleInstanceLock()) {
     const world = createWorld(windows);
     const openWorld = () => world.show();
     let tray: ShellTray | undefined;
+    let voice: Voice | undefined;
     const displays = () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea });
     const companion = createCompanion({
       ...windows,
@@ -86,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
         tray?.refresh();
         publishCompanion();
       },
+      onAway: () => voice?.companionAway(),
     });
     // The world hides its own corner avatar while she is on the desktop, so every window needs this from its first snapshot.
     function publishCompanion() {
@@ -116,9 +127,27 @@ if (!app.requestSingleInstanceLock()) {
       openWorld: (route) => world.show(route),
       update: (key, value) => hub.update(key, value),
       celebrate: () => hub.raise({ type: 'task.completed' }),
-      emit: (event) => hub.broadcast(IPC.chatEvent, event),
+      emit: (event) => {
+        hub.broadcast(IPC.chatEvent, event);
+        voice?.chat(event);
+      },
     });
     void assistant.start();
+
+    const scripted = process.env['ORCA_E2E_VOICE'] === 'scripted';
+    const { catalog, allowUnverified } = loadCatalog(process.env, (file) => readFileSync(file, 'utf8'));
+    voice = createVoice({
+      store: createModelStore({ root: path.join(dataHome({ env: process.env, homedir: os.homedir() }), 'orca', 'voice'), catalog, fetch, allowUnverified }),
+      spawn: forkVoiceProcess(path.join(resources, 'desktop/out/voice.js'), process.env),
+      engine: scripted ? { kind: 'scripted', transcripts: ['What should I wear today?'] } : { kind: 'sherpa', threads: SPEECH_THREADS },
+      chat: { send: (text, mode) => assistant.send(text, mode), stop: () => assistant.engine.stop() },
+      companion: { speech: (speech) => companion.send(IPC.voiceSpeech, speech) },
+      settings: { enabled: settings.voiceEnabled, setEnabled: settings.setVoiceEnabled, rate: settings.voiceRate, setRate: settings.setVoiceRate },
+      broadcast: (status) => hub.broadcast(IPC.voiceChanged, status),
+    });
+    isCompanion = companion.owns;
+    voiceEnabled = voice.enabled;
+    void voice.start();
 
     const keybinding = createKeybinding({
       gsettings: systemGsettings(process.env),
@@ -134,6 +163,8 @@ if (!app.requestSingleInstanceLock()) {
       keybinding,
       assistant,
       companion,
+      voice,
+      openWorld,
       startupGreeting: (sender) => {
         const greet = greetPending && companion.owns(sender);
         if (greet) greetPending = false;
@@ -155,7 +186,17 @@ if (!app.requestSingleInstanceLock()) {
         setUp: () => world.show('/shortcut'),
         remove: () => void keybinding.remove(),
       },
+      voice: {
+        phase: () => voice.status().phase,
+        openSettings: () => world.show('/voice'),
+        startListening: () => {
+          companion.setShown(true);
+          voice.listen();
+        },
+        cancel: () => voice.cancel(),
+      },
     });
+    voice.onChange(() => tray?.refresh());
     // Learns whether ORCA's shortcut is already set up, so the tray can offer to remove it. Only reads.
     void keybinding.status();
 
@@ -171,7 +212,10 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('resume', () => reminders.check());
     powerMonitor.on('unlock-screen', () => reminders.check());
     powerMonitor.on('resume', () => assistant.prune());
-    app.on('before-quit', () => assistant.stop());
+    app.on('before-quit', () => {
+      assistant.stop();
+      voice.stop();
+    });
     // Fires what came due while ORCA was not running, then keeps watch with every window closed.
     reminders.start();
 

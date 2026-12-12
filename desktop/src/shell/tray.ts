@@ -1,4 +1,6 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
+import type { VoicePhase } from '../../../src/platform/contract';
+import { voiceTrayItems, type VoiceTrayActions } from '../voice/trayItems';
 import type { Autostart } from './autostart';
 
 /** A checkbox the tray shows and flips. */
@@ -16,6 +18,10 @@ export interface ShortcutItems {
   remove(): void;
 }
 
+export interface VoiceItems extends VoiceTrayActions {
+  phase(): VoicePhase;
+}
+
 export interface TrayDeps {
   readonly iconPath: string;
   readonly openWorld: () => void;
@@ -24,6 +30,7 @@ export interface TrayDeps {
   readonly companion: Toggle;
   readonly greetAtStartup: Toggle;
   readonly shortcut: ShortcutItems;
+  readonly voice: VoiceItems;
 }
 
 export interface ShellTray {
@@ -32,7 +39,7 @@ export interface ShellTray {
 }
 
 /** The tray menu holds only what works today. */
-export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut }: TrayDeps): ShellTray {
+export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut, voice }: TrayDeps): ShellTray {
   const tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.setToolTip('ORCA');
   tray.on('click', openWorld);
@@ -47,7 +54,10 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
     },
   });
 
-  const render = (): void => {
+  /** What the menu last drawn says, so a refresh that changes nothing leaves it (and its item ids) alone. */
+  let drawn = '';
+  /** A click rebuilds always, so the menu shows the real state when a change was refused. */
+  const render = (always = true): void => {
     const availability = autostart.availability();
     const login: MenuItemConstructorOptions = {
       label: availability.available ? 'Start on login' : 'Start on login (installed app only)',
@@ -64,23 +74,26 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
         render();
       },
     };
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: 'Open world', click: openWorld },
-        checkbox('Show companion', companion),
-        checkbox('Greet me at startup', greetAtStartup),
-        login,
-        {
-          label: shortcut.available ? 'Set up a keyboard shortcut…' : 'Set up a keyboard shortcut… (installed app only)',
-          enabled: shortcut.available,
-          click: shortcut.setUp,
-        },
-        ...(shortcut.isSet() ? [{ label: 'Remove keyboard shortcut', click: shortcut.remove }] : []),
-        { type: 'separator' },
-        { label: 'Quit', click: quit },
-      ]),
-    );
+    const template: MenuItemConstructorOptions[] = [
+      { label: 'Open world', click: openWorld },
+      checkbox('Show companion', companion),
+      checkbox('Greet me at startup', greetAtStartup),
+      ...voiceTrayItems(voice.phase(), voice),
+      login,
+      {
+        label: shortcut.available ? 'Set up a keyboard shortcut…' : 'Set up a keyboard shortcut… (installed app only)',
+        enabled: shortcut.available,
+        click: shortcut.setUp,
+      },
+      ...(shortcut.isSet() ? [{ label: 'Remove keyboard shortcut', click: shortcut.remove }] : []),
+      { type: 'separator' },
+      { label: 'Quit', click: quit },
+    ];
+    const content = JSON.stringify(template, (_key, value: unknown) => (typeof value === 'function' ? undefined : value));
+    if (!always && content === drawn) return;
+    drawn = content;
+    tray.setContextMenu(Menu.buildFromTemplate(template));
   };
   render();
-  return { refresh: render };
+  return { refresh: () => render(false) };
 }

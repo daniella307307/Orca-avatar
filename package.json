@@ -27,6 +27,7 @@
     "desktop:ram": "node desktop/tools/ram.mjs",
     "assistant:stats": "node desktop/tools/assistant-stats.mjs",
     "assistant:smoke": "node desktop/tools/assistant-smoke.mjs",
+    "voice:bench": "node desktop/tools/voice-bench.mjs",
     "e2e:desktop": "npm run desktop:build && playwright test --config playwright.desktop.config.ts"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
+    "sherpa-onnx-node": "2.0.3",
     "three": "^0.180.0",
     "zustand": "^5.1.0"
   },

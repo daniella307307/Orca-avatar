@@ -1,3 +1,4 @@
+import { VOICE_RATE } from '../../../src/platform/contract';
 import type { Kv } from '../state/db';
 
 export interface Rect {
@@ -15,12 +16,19 @@ export interface ShellSettings {
   setGreetAtStartup(on: boolean): void;
   companionPosition(): { readonly x: number; readonly y: number } | null;
   setCompanionPosition(rect: Rect): void;
+  /** Voice is off until the person turns it on, and stays as they left it. */
+  voiceEnabled(): boolean;
+  setVoiceEnabled(on: boolean): void;
+  voiceRate(): number;
+  setVoiceRate(rate: number): void;
 }
 
 const KEYS = {
   companionVisible: 'shell.companion.visible',
   greetAtStartup: 'shell.companion.greet',
   companionPosition: 'shell.companion.position',
+  voiceEnabled: 'shell.voice.enabled',
+  voiceRate: 'shell.voice.rate',
 } as const;
 
 export function createShellSettings(kv: Kv): ShellSettings {
@@ -43,5 +51,12 @@ export function createShellSettings(kv: Kv): ShellSettings {
       }
     },
     setCompanionPosition: ({ x, y }) => kv.set(KEYS.companionPosition, JSON.stringify({ x, y })),
+    voiceEnabled: () => flag(KEYS.voiceEnabled, false),
+    setVoiceEnabled: (on) => kv.set(KEYS.voiceEnabled, String(on)),
+    voiceRate() {
+      const rate = Number(kv.get(KEYS.voiceRate));
+      return Number.isFinite(rate) && rate >= VOICE_RATE.min && rate <= VOICE_RATE.max ? rate : VOICE_RATE.normal;
+    },
+    setVoiceRate: (rate) => kv.set(KEYS.voiceRate, String(rate)),
   };
 }

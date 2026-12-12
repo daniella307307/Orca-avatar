@@ -3,7 +3,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { advanceTurn } from '../../../src/companion/chat/model';
 import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView } from '../../../src/platform/contract';
 import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
-import { contextNote, type Names, type Prefix } from './prompt';
+import { contextNote, type Names, type Prefix, type TurnMode } from './prompt';
 import { ProviderError, replyText, type Provider } from './provider';
 import { runTool, type ToolDeps } from './tools';
 
@@ -45,8 +45,8 @@ export interface ConversationEngine {
   view(): ChatSnapshot;
   /** Tells every window the conversation shown changed, as after a model change. */
   refresh(): void;
-  /** Starts a turn and returns at once; the reply arrives as events. */
-  send(text: string): ChatSendResult;
+  /** Starts a turn and returns at once; the reply arrives as events. A spoken turn asks for a reply short enough to hear. */
+  send(text: string, mode?: TurnMode): ChatSendResult;
   stop(): void;
   /** Settles a running turn, then makes the next message start a new conversation. */
   newChat(): Promise<void>;
@@ -112,7 +112,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
     if (removed > 0) console.info(`[orca] deleted ${removed} conversation(s) past the retention setting`);
   }
 
-  async function turn(text: string, provider: Provider, signal: AbortSignal): Promise<{ outcome: TurnOutcome; kept: boolean }> {
+  async function turn(text: string, mode: TurnMode, provider: Provider, signal: AbortSignal): Promise<{ outcome: TurnOutcome; kept: boolean }> {
     const startedAt = clock();
     const current = active(startedAt);
     if (!current) prune();
@@ -130,7 +130,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
 
     publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text } });
     keep({ role: 'user', content: [{ type: 'text', text }] }, [{ kind: 'user', text }]);
-    keep({ role: 'system', content: contextNote(startedAt, deps.names()) }, null);
+    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode) }, null);
 
     let usage = NO_USAGE;
     let requests = 0;
@@ -216,7 +216,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
   return {
     view: () => ({ ...shown(), seq }),
     refresh: () => publish({ type: 'reset', view: shown() }),
-    send(raw) {
+    send(raw, mode = { spoken: false }) {
       if (running) return { ok: false, error: 'busy' };
       if (raw.length > CHAT_TEXT_MAX) return { ok: false, error: 'too-long' };
       const text = raw.trim();
@@ -227,7 +227,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
         return { ok: true };
       }
       const controller = new AbortController();
-      const done = turn(text, provider, controller.signal)
+      const done = turn(text, mode, provider, controller.signal)
         .catch((error: unknown): { outcome: TurnOutcome; kept: boolean } => {
           log.error('[orca] a chat turn could not be stored', error);
           return { outcome: 'failed', kept: false };

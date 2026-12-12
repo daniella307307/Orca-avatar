@@ -1,4 +1,5 @@
 import { app, BrowserWindow, type WebContents } from 'electron';
+import type { IpcEvents } from '../../../src/platform/contract';
 import { APP_ORIGIN } from './appProtocol';
 import { collapseTo, expandFrom, placeCompanion } from './placement';
 import type { Rect, ShellSettings } from './settings';
@@ -24,6 +25,8 @@ export interface CompanionOptions {
   readonly displays: () => { readonly workAreas: readonly Rect[]; readonly primary: Rect };
   /** Called after she is shown or hidden, so the tray can redraw its checkbox. */
   readonly onChange: () => void;
+  /** Called when her page can no longer hold the microphone or play audio: it reloaded or navigated, its renderer died, the window was destroyed, or she was hidden. */
+  readonly onAway: () => void;
 }
 
 export interface Companion {
@@ -32,6 +35,8 @@ export interface Companion {
   setShown(shown: boolean): void;
   toggle(): void;
   owns(contents: WebContents): boolean;
+  /** Nothing happens while she has no window. */
+  send<K extends keyof IpcEvents>(channel: K, payload: IpcEvents[K]): void;
   /** Grows her window into chat, or back. Her remembered position stays the compact one. */
   setExpanded(expanded: boolean): void;
 }
@@ -123,6 +128,9 @@ export function createCompanion(options: CompanionOptions): Companion {
         expanded = null;
       }
     });
+    created.webContents.once('did-navigate', () => created.webContents.on('did-navigate', options.onAway));
+    created.webContents.on('render-process-gone', options.onAway);
+    created.webContents.on('destroyed', options.onAway);
     created.once('ready-to-show', () => {
       if (shown && options.visible) created.showInactive();
     });
@@ -139,6 +147,7 @@ export function createCompanion(options: CompanionOptions): Companion {
       else if (options.visible) win.showInactive();
     } else {
       win?.hide();
+      options.onAway();
     }
     options.onChange();
   }
@@ -148,6 +157,9 @@ export function createCompanion(options: CompanionOptions): Companion {
     setShown,
     toggle: () => setShown(!shown),
     owns: (contents) => win !== null && !win.isDestroyed() && win.webContents === contents,
+    send(channel, payload) {
+      if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+    },
     setExpanded(next) {
       if (!win || win.isDestroyed() || next === (expanded !== null)) return;
       const bounds = win.getBounds();

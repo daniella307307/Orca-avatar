@@ -1,0 +1,17 @@
+.card { display: grid; gap: 14px; max-width: 760px; }
+.points { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.models { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.model { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); }
+.modelHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; }
+.facts div { display: grid; }
+.facts dt { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.progress { width: 100%; accent-color: var(--accent); }
+.muted { color: var(--text-muted); margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.error { color: var(--accent-strong); font-weight: 700; margin: 0; }
+.switch { display: flex; gap: 10px; align-items: center; font-weight: 700; cursor: pointer; }
+.switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.rate { display: grid; gap: 6px; font-weight: 700; max-width: 360px; }
+.rate input { accent-color: var(--accent); }

@@ -80,6 +80,8 @@
 }
 
 .chatButton,
+.micButton,
+.cancelButton,
 .collapse {
   display: grid;
   place-items: center;
@@ -99,7 +101,43 @@
   bottom: 2px;
   z-index: 50;
 }
+.micButton {
+  position: absolute;
+  right: 46px;
+  bottom: 2px;
+  z-index: 50;
+}
+.cancelButton {
+  position: absolute;
+  right: 46px;
+  bottom: 40px;
+  z-index: 50;
+}
+.micButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.micButton[data-phase='listening'],
+.micButton[data-phase='hearing'] {
+  background: var(--muse-burgundy);
+  animation: listening 1.4s infinite var(--ease);
+}
+.micButton[data-phase='speaking'] {
+  border-color: var(--muse-gold);
+}
+@keyframes listening {
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 216, 107, 0.28);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .micButton {
+    animation: none !important;
+  }
+}
 .chatButton svg,
+.micButton svg,
+.cancelButton svg,
 .collapse svg {
   width: 16px;
   height: 16px;
@@ -109,7 +147,7 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-:is(.chatButton, .collapse):focus-visible {
+:is(.chatButton, .micButton, .cancelButton, .collapse):focus-visible {
   outline: 2px solid var(--muse-gold);
   outline-offset: 2px;
 }

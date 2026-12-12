@@ -45,6 +45,15 @@ describe('the context note', () => {
     expect(note).toContain('Their name: Ada.');
   });
 
+  it('adds one line about being read aloud for a spoken turn, and no other change', () => {
+    const typed = contextNote(now, { twin: 'Muse', person: 'Ada' });
+    const spoken = contextNote(now, { twin: 'Muse', person: 'Ada' }, { spoken: true });
+    expect(contextNote(now, { twin: 'Muse', person: 'Ada' }, { spoken: false })).toBe(typed);
+    expect(typed).not.toContain('aloud');
+    expect(spoken.startsWith(typed)).toBe(true);
+    expect(spoken.slice(typed.length)).toMatch(/^\nThey said this message aloud and your reply will be read aloud to them\. Answer in one to three short, plain sentences/);
+  });
+
   it('says when they have not set a name', () => {
     expect(contextNote(now, { twin: 'Muse', person: null })).toContain('They have not set a name.');
   });

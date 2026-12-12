@@ -1,8 +1,9 @@
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { IPC, type IpcInvokes, type IpcSends, type IpcSyncCalls } from '../../../src/platform/contract';
+import { IPC, WORLD_ROUTES, type IpcInvokes, type IpcSends, type IpcSyncCalls, type WorldRoute } from '../../../src/platform/contract';
 import type { Assistant } from '../assistant/assistant';
 import type { Reminders } from '../reminders/scheduler';
 import type { Peer, StateHub } from '../state/hub';
+import type { Voice } from '../voice/controller';
 import type { Companion } from './companion';
 import type { Keybinding } from './keybinding';
 import { isAppUrl } from './navigation';
@@ -52,11 +53,13 @@ export interface IpcDeps {
   readonly keybinding: Keybinding;
   readonly assistant: Assistant;
   readonly companion: Pick<Companion, 'owns' | 'setExpanded'>;
+  readonly voice: Voice;
+  readonly openWorld: (route: WorldRoute) => void;
   /** True once per app start, for the companion only. */
   readonly startupGreeting: (sender: WebContents) => boolean;
 }
 
-export function registerIpc({ hub, reminders, keybinding, assistant, companion, startupGreeting }: IpcDeps): void {
+export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, openWorld, startupGreeting }: IpcDeps): void {
   const connected = new Set<number>();
   const peerOf = (contents: WebContents): Peer => ({
     id: contents.id,
@@ -95,6 +98,30 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
     if (companion.owns(sender) && typeof expanded === 'boolean') companion.setExpanded(expanded);
   });
 
+  handle(IPC.companionOpenWorld, (sender, route) => {
+    if (companion.owns(sender) && WORLD_ROUTES.includes(route)) openWorld(route);
+  });
+
+  handle(IPC.voiceStatus, () => voice.status());
+  handle(IPC.voiceSetEnabled, (_sender, enabled) => {
+    if (typeof enabled === 'boolean') voice.setEnabled(enabled);
+  });
+  handle(IPC.voiceDownload, () => voice.download());
+  handle(IPC.voiceCancelDownload, () => voice.cancelDownload());
+  handle(IPC.voiceSetRate, (_sender, rate) => voice.setRate(rate));
+  handle(IPC.voiceListen, (sender) => {
+    if (companion.owns(sender)) voice.listen();
+  });
+  handle(IPC.voiceFinish, (sender) => {
+    if (companion.owns(sender)) voice.finish();
+  });
+  handle(IPC.voiceCancel, (sender) => {
+    if (companion.owns(sender)) voice.cancel();
+  });
+  handle(IPC.voiceMicrophoneFailed, (sender) => {
+    if (companion.owns(sender)) voice.microphoneFailed();
+  });
+
   // Null, not empty values: a window that started from empty values would save them over the real ones.
   answer(IPC.stateSnapshot, null, (sender) => {
     // A reload asks again: the hub treats it as the same window starting over.
@@ -113,4 +140,10 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   receive(IPC.stateWrite, (sender, payload) => hub.write(sender.id, payload));
   receive(IPC.activity, (sender, payload) => hub.activity(sender.id, payload));
   receive(IPC.historyClear, () => hub.clearHistory());
+  receive(IPC.voiceAudio, (sender, frame) => {
+    if (companion.owns(sender)) voice.audio(frame);
+  });
+  receive(IPC.voicePlayed, (sender, utterance) => {
+    if (companion.owns(sender)) voice.played(utterance);
+  });
 }

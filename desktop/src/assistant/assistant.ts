@@ -18,7 +18,7 @@ import type { Credentials } from './credentials';
 import { createDreamsEditor } from './dreams';
 import { createEngine, type ConversationEngine } from './engine';
 import type { ConversationTable } from './history';
-import type { Names, Prefix } from './prompt';
+import type { Names, Prefix, TurnMode } from './prompt';
 import type { Provider } from './provider';
 import type { ToolDeps } from './tools';
 
@@ -67,7 +67,7 @@ export interface AssistantDeps {
  */
 export interface Assistant {
   readonly engine: ConversationEngine;
-  send(raw: unknown): ChatSendResult;
+  send(raw: unknown, mode?: TurnMode): ChatSendResult;
   /** Finds credentials, prunes old conversations, and keeps pruning every hour. */
   start(): Promise<void>;
   /** Ends the hourly pruning, at quit. */
@@ -149,7 +149,7 @@ export function createAssistant(deps: AssistantDeps): Assistant {
 
   return {
     engine,
-    send: (raw) => (typeof raw === 'string' ? engine.send(raw) : { ok: false, error: 'empty' }),
+    send: (raw, mode) => (typeof raw === 'string' ? engine.send(raw, mode) : { ok: false, error: 'empty' }),
     async start() {
       prune();
       clearInterval(pruning);

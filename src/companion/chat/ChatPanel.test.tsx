@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot } from '../../platform/contract';
+import { fakeVoice, status as voiceStatus } from '../../voice/testing';
 import { ChatPanel } from './ChatPanel';
 
 const KEY = 'sk-ant-test-0000-not-a-real-key-ABCDEFGH';
@@ -230,5 +231,51 @@ describe('chat settings', () => {
     fireEvent.change(screen.getByLabelText('Keep conversations for'), { target: { value: '7' } });
     await act(async () => undefined);
     expect((screen.getByLabelText('Keep conversations for') as HTMLSelectElement).value).toBe('7');
+  });
+});
+
+describe('voice in the chat', () => {
+  const showWithVoice = async (initial = voiceStatus()) => {
+    const voice = fakeVoice(initial);
+    const setup: string[] = [];
+    const { chat } = fakeChat();
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" voice={{ link: voice.link, openSetup: () => void setup.push('setup') }} />);
+    await act(async () => undefined);
+    return { ...voice, setup };
+  };
+
+  it('puts her microphone beside Send, and presses it to listen', async () => {
+    const { calls } = await showWithVoice();
+    const mic = screen.getByRole('button', { name: 'Talk to Muse' });
+    expect(mic.compareDocumentPosition(screen.getByRole('button', { name: 'Send' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(mic);
+    expect(calls).toEqual(['listen']);
+  });
+
+  it('has no microphone while voice is off, and none at all without voice', async () => {
+    await showWithVoice(voiceStatus({ enabled: false, phase: 'off' }));
+    expect(screen.queryByRole('button', { name: /Talk to Muse/ })).toBeNull();
+    const { chat } = fakeChat();
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" />);
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: /Talk to Muse/ })).toBeNull();
+  });
+
+  it('says she is listening above the message box, and follows the phase', async () => {
+    const voice = await showWithVoice();
+    expect(screen.queryByText('Listening…')).toBeNull();
+    act(() => voice.change(voiceStatus({ phase: 'listening' })));
+    expect(screen.getByText('Listening…').getAttribute('role')).toBe('status');
+    expect(screen.getByRole('button', { name: 'Done talking, send it to Muse' })).toBeTruthy();
+    act(() => voice.change(voiceStatus({ phase: 'ready', problem: 'not-heard' })));
+    expect(screen.getByText('I didn’t catch that.')).toBeTruthy();
+  });
+
+  it('opens the voice settings from the chat settings', async () => {
+    const { setup } = await showWithVoice();
+    fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }));
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Voice settings…' }));
+    expect(setup).toEqual(['setup']);
   });
 });
