@@ -25,6 +25,9 @@
     "../src/activity/historyLog.ts",
     "../src/activity/labels.ts",
     "../src/app/modules.ts",
-    "../src/modules/inbox/notification.ts"
+    "../src/modules/inbox/notification.ts",
+    "../src/modules/dreams/model.ts",
+    "../src/me/model.ts",
+    "../src/companion/chat/model.ts"
   ]
 }

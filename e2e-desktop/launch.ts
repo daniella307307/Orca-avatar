@@ -49,8 +49,9 @@ export interface LaunchOptions {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+/** This shell's environment, minus anything that could reach Anthropic: no test ever sends a message to Claude. */
 const definedEnv = (): Record<string, string> =>
-  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
+  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith('ANTHROPIC_') && e[0] !== 'ORCA_E2E_ASSISTANT'));
 
 /** Starts the shell with a throwaway profile, config home and data home, with its windows kept hidden. */
 export async function launchShell({ args = [], profile: given, showWindows = false, env: extra = {} }: LaunchOptions = {}): Promise<Launched> {
@@ -59,7 +60,8 @@ export async function launchShell({ args = [], profile: given, showWindows = fal
   const env: Record<string, string> = { ...definedEnv(), ...extra, XDG_CONFIG_HOME: profile.configHome, XDG_DATA_HOME: profile.dataHome, GSETTINGS_BACKEND: 'memory' };
   if (showWindows) delete env['ORCA_E2E_HIDE_WINDOWS'];
   else env['ORCA_E2E_HIDE_WINDOWS'] = '1';
-  const appArgs = [...(packagedExecutable ? [] : [repoRoot]), '--no-sandbox', '--ozone-platform=x11', `--user-data-dir=${profile.userDataDir}`];
+  // --password-store=basic: the app never opens the person's real keyring (and so refuses to store a key).
+  const appArgs = [...(packagedExecutable ? [] : [repoRoot]), '--no-sandbox', '--ozone-platform=x11', '--password-store=basic', `--user-data-dir=${profile.userDataDir}`];
   const app = await electron.launch({ executablePath: packagedExecutable, args: [...appArgs, ...args], env, cwd: repoRoot });
   return {
     app,

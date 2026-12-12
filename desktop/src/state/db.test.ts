@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -123,7 +123,7 @@ describe('reminders table', () => {
     db.reminders.put(row('a', 10));
     expect(db.reminders.get('a')).toEqual(row('a', 10));
     db.close();
-    expect(userVersion(file)).toBe(2);
+    expect(userVersion(file)).toBe(SCHEMA_VERSION);
   });
 
   it('lists pending rows soonest first, replaces by id, and removes', () => {
@@ -157,5 +157,111 @@ describe('reminders table', () => {
     const db = openDatabase(':memory:');
     expect(() => db.reminders.put({ ...row('x', 1), state: 'lost' as 'done' })).toThrow(/CHECK constraint/);
     db.close();
+  });
+});
+
+describe('conversations', () => {
+  const conversation = (id: string, at: number) => ({ id, startedAt: at, lastAt: at, personaVersion: '1', prefixHash: 'abc', model: 'claude-opus-5-5' });
+  const stats = (startedAt: number) => ({ startedAt, firstTextMs: 900, totalMs: 1500, requests: 1, usage: { input: 10, cacheRead: 2000, cacheWrite: 30, output: 40 }, outcome: 'done' as const });
+  const said = (role: 'user' | 'assistant' | 'system', text: string) => ({
+    role,
+    content: JSON.stringify({ role, content: text }),
+    display: role === 'system' ? null : JSON.stringify([{ kind: role === 'user' ? 'user' : 'reply', text }]),
+    usage: role === 'assistant' ? '{"output_tokens":40}' : null,
+  });
+
+  it('upgrades a version 2 file in place, keeping its values and reminders', () => {
+    const file = path.join(temp, 'orca.db');
+    const raw = new DatabaseSync(file);
+    raw.exec(`CREATE TABLE kv (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+      CREATE TABLE reminders (id TEXT PRIMARY KEY NOT NULL, text TEXT NOT NULL, due_at INTEGER NOT NULL, created_at INTEGER NOT NULL, fired_at INTEGER,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'fired', 'done'))) STRICT;
+      PRAGMA user_version = 2;`);
+    raw.prepare('INSERT INTO kv VALUES (?, ?, ?)').run('orca.me.v1', 'kept', 1);
+    raw.prepare("INSERT INTO reminders VALUES ('r', 'stretch', 5, 1, NULL, 'pending')").run();
+    raw.close();
+    const db = openDatabase(file);
+    expect(db.kv.get('orca.me.v1')).toBe('kept');
+    expect(db.reminders.pending().map((r) => r.text)).toEqual(['stretch']);
+    expect(db.conversations.latest()).toBeNull();
+    db.close();
+    expect(userVersion(file)).toBe(3);
+  });
+
+  it('stores a turn’s messages in order with its stats, and moves the conversation’s last time', () => {
+    const file = path.join(temp, 'orca.db');
+    const db = openDatabase(file);
+    db.conversations.open(conversation('c1', 100));
+    db.conversations.open({ ...conversation('c1', 999), model: 'other' });
+    db.conversations.commitTurn('c1', stats(100), [said('user', 'hi'), said('system', 'context'), said('assistant', 'hello')], 160);
+    db.close();
+
+    const again = openDatabase(file);
+    expect(again.conversations.latest()).toEqual({ ...conversation('c1', 100), lastAt: 160 });
+    expect(again.conversations.messages('c1').map((m) => [m.role, JSON.parse(m.content).content])).toEqual([
+      ['user', 'hi'],
+      ['system', 'context'],
+      ['assistant', 'hello'],
+    ]);
+    again.close();
+    const raw = new DatabaseSync(file, { readOnly: true });
+    expect(raw.prepare('SELECT first_text_ms, total_ms, requests, cache_read_tokens, outcome FROM turns').all()).toEqual([
+      { first_text_ms: 900, total_ms: 1500, requests: 1, cache_read_tokens: 2000, outcome: 'done' },
+    ]);
+    expect(raw.prepare("SELECT usage FROM messages WHERE role = 'assistant'").get()).toEqual({ usage: '{"output_tokens":40}' });
+    raw.close();
+  });
+
+  it('keeps a turn whole: a message that cannot be stored rolls the turn back', () => {
+    const db = openDatabase(':memory:');
+    db.conversations.open(conversation('c1', 100));
+    expect(() => db.conversations.commitTurn('c1', stats(100), [said('user', 'hi'), { ...said('user', 'x'), role: 'tool' as 'user' }], 200)).toThrow(/CHECK constraint/);
+    expect(db.conversations.messages('c1')).toEqual([]);
+    expect(db.conversations.latest()?.lastAt).toBe(100);
+    db.close();
+  });
+
+  it('lists the most recently active conversation first', () => {
+    const db = openDatabase(':memory:');
+    db.conversations.open(conversation('old', 100));
+    db.conversations.open(conversation('new', 200));
+    expect(db.conversations.latest()?.id).toBe('new');
+    db.conversations.commitTurn('old', stats(300), [said('user', 'back')], 300);
+    expect(db.conversations.latest()?.id).toBe('old');
+    db.close();
+  });
+
+  it('deletes whole conversations before a cutoff, with their messages and turns', () => {
+    const file = path.join(temp, 'orca.db');
+    const db = openDatabase(file);
+    db.conversations.open(conversation('old', 100));
+    db.conversations.commitTurn('old', stats(100), [said('user', 'old words')], 150);
+    db.conversations.open(conversation('live', 500));
+    db.conversations.commitTurn('live', stats(500), [said('user', 'new words')], 550);
+    expect(db.conversations.deleteBefore(200)).toBe(1);
+    expect(db.conversations.exists('old')).toBe(false);
+    expect(db.conversations.messages('live')).toHaveLength(1);
+    db.close();
+    const raw = new DatabaseSync(file, { readOnly: true });
+    expect(raw.prepare('SELECT conversation_id FROM messages').all()).toEqual([{ conversation_id: 'live' }]);
+    expect(raw.prepare('SELECT conversation_id FROM turns').all()).toEqual([{ conversation_id: 'live' }]);
+    raw.close();
+  });
+
+  it('deletes everything, and the words are gone from the files on disk', () => {
+    const dir = path.join(temp, 'orca');
+    const file = path.join(dir, 'orca.db');
+    const secret = 'my-unmistakable-diary-word';
+    const writer = openDatabase(file);
+    writer.conversations.open(conversation('c1', 100));
+    writer.conversations.commitTurn('c1', stats(100), [said('user', secret.repeat(40))], 150);
+    // Closing checkpoints the log, so the words are in the database file itself before the delete.
+    writer.close();
+    expect(readFileSync(file).includes(secret)).toBe(true);
+    const db = openDatabase(file);
+    db.conversations.deleteAll();
+    expect(db.conversations.latest()).toBeNull();
+    db.close();
+    for (const name of readdirSync(dir)) expect(readFileSync(path.join(dir, name)).includes(secret)).toBe(false);
   });
 });

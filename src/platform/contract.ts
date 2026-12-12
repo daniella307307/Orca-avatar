@@ -93,8 +93,109 @@ export type ShortcutError = 'unavailable' | 'bad-binding' | 'unreadable' | 'fail
 
 export type ShortcutResult = { readonly ok: true; readonly status: ShortcutStatus } | { readonly ok: false; readonly error: ShortcutError };
 
-/** World pages main may open on its own: a notification click, a tray item. */
-export type WorldRoute = '/inbox' | '/shortcut';
+/** World pages main may open on its own: a notification click, a tray item, her `open_world` tool. */
+export type WorldRoute = '/' | '/diary' | '/dreams' | '/inbox' | '/muse' | '/shortcut';
+
+/** One line of the chat, as the companion shows it. Main derives these from what it stored; pages never see the API's content. */
+export interface ChatEntry {
+  readonly id: string;
+  /** `action`: something she did with a tool, such as setting a reminder. */
+  readonly kind: 'user' | 'reply' | 'action';
+  readonly text: string;
+}
+
+/** A turn while she answers it: their message, her finished lines and actions, and the reply she is writing. */
+export interface ChatTurn {
+  readonly lines: readonly ChatEntry[];
+  readonly streaming: string;
+}
+
+/** The conversation the companion shows: the active one, or empty when the next message starts a new one. */
+export interface ChatView {
+  readonly entries: readonly ChatEntry[];
+  /** The turn she is answering, or null when she is not. */
+  readonly turn: ChatTurn | null;
+}
+
+/** The view a window opens with. It holds every event up to number `seq`, so the window applies only later ones. */
+export interface ChatSnapshot extends ChatView {
+  readonly seq: number;
+}
+
+/** Why a turn ended without a normal reply. The page words each one, in character and plainly. */
+export type ChatProblem =
+  | 'no-credentials'
+  | 'auth'
+  | 'offline'
+  | 'rate-limit'
+  | 'unavailable'
+  | 'model'
+  /** Anthropic refused the request as invalid (400): sending it again will not help, another model might. */
+  | 'rejected'
+  | 'refused'
+  | 'cut-short'
+  | 'full'
+  | 'tool-limit'
+  | 'stopped'
+  | 'failed';
+
+/** What main tells every window while a turn runs. */
+export type ChatEventBody =
+  /** She started on a turn: `entry` is the person's message. */
+  | { readonly type: 'thinking'; readonly entry: ChatEntry }
+  /** The reply she is writing now, whole each time (a retried request can take text back). A tool use ends it. */
+  | { readonly type: 'streaming'; readonly text: string }
+  /** She used a tool. */
+  | { readonly type: 'action'; readonly entry: ChatEntry }
+  /**
+   * The turn is over. `view` is what is stored now, or null when main could not read it: the page then keeps the
+   * conversation it shows. `returned` is the person's message when the conversation does not show it (the turn
+   * failed before she said anything, or could not be read), so the page can put it back in the input.
+   */
+  | { readonly type: 'settled'; readonly view: ChatView | null; readonly problem: ChatProblem | null; readonly returned: string | null }
+  /** New chat, delete all, or a model change replaced the conversation shown. */
+  | { readonly type: 'reset'; readonly view: ChatView };
+
+/** An event as sent, numbered from 1 in the order main sends them. */
+export type ChatEvent = ChatEventBody & { readonly seq: number };
+
+/** The longest message main accepts from the chat input, in characters. */
+export const CHAT_TEXT_MAX = 4000;
+
+export type ChatSendError = 'busy' | 'empty' | 'too-long';
+export type ChatSendResult = { readonly ok: true } | { readonly ok: false; readonly error: ChatSendError };
+
+/**
+ * Where main found credentials for Claude, in the order it looks: the environment (`ANTHROPIC_API_KEY`),
+ * a key saved in chat settings, then an `ant auth login` profile. `scripted` is the offline test provider.
+ */
+export type CredentialSource = 'environment' | 'profile' | 'saved-key' | 'none' | 'scripted';
+
+/**
+ * The models chat offers. Each takes everything her request sends: adaptive thinking with its binding
+ * controls, `output_config.effort`, server-side fallback on refusals, and system messages mid-conversation.
+ * Main refuses any other id, and a stored id no longer offered falls back to the first, the default.
+ */
+export const CHAT_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2'] as const;
+export type ChatModel = (typeof CHAT_MODELS)[number];
+
+/** Days of conversation history main keeps. Whole conversations older than this are deleted. */
+export const RETENTION_DAYS = [1, 7, 30, 90, 365] as const;
+export type RetentionDays = (typeof RETENTION_DAYS)[number];
+
+/** Chat settings as pages see them. The key itself never leaves main: only whether one is saved. */
+export interface AssistantStatus {
+  readonly credentials: CredentialSource;
+  readonly keySaved: boolean;
+  /** False when the OS has no keyring for Electron's safeStorage, so main refuses to save a key. */
+  readonly keyring: boolean;
+  readonly retentionDays: RetentionDays;
+  readonly model: ChatModel;
+}
+
+export type SaveKeyError = 'no-keyring' | 'bad-key';
+export type SaveKeyResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: SaveKeyError };
+export type SetModelResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: 'bad-model' };
 
 /** Side effects that must happen once per app, however many windows start at the same moment. */
 export type OnceKey = 'welcome';
@@ -121,6 +222,18 @@ export const IPC = {
   shortcutInstall: 'orca:shortcut-install',
   shortcutRemove: 'orca:shortcut-remove',
   navigate: 'orca:navigate',
+  chatView: 'orca:chat-view',
+  chatSend: 'orca:chat-send',
+  chatStop: 'orca:chat-stop',
+  chatNew: 'orca:chat-new',
+  chatDeleteAll: 'orca:chat-delete-all',
+  chatEvent: 'orca:chat-event',
+  assistantStatus: 'orca:assistant-status',
+  assistantSaveKey: 'orca:assistant-save-key',
+  assistantRemoveKey: 'orca:assistant-remove-key',
+  assistantSetRetention: 'orca:assistant-set-retention',
+  assistantSetModel: 'orca:assistant-set-model',
+  companionExpand: 'orca:companion-expand',
 } as const;
 
 /** Arguments and result of each `ipcRenderer.invoke` channel. */
@@ -134,6 +247,17 @@ export interface IpcInvokes {
   readonly [IPC.shortcutStatus]: { readonly args: readonly []; readonly result: ShortcutStatus };
   readonly [IPC.shortcutInstall]: { readonly args: readonly [string]; readonly result: ShortcutResult };
   readonly [IPC.shortcutRemove]: { readonly args: readonly []; readonly result: ShortcutResult };
+  readonly [IPC.chatView]: { readonly args: readonly []; readonly result: ChatSnapshot };
+  readonly [IPC.chatSend]: { readonly args: readonly [string]; readonly result: ChatSendResult };
+  readonly [IPC.chatStop]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.chatNew]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.chatDeleteAll]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.assistantStatus]: { readonly args: readonly []; readonly result: AssistantStatus };
+  readonly [IPC.assistantSaveKey]: { readonly args: readonly [string]; readonly result: SaveKeyResult };
+  readonly [IPC.assistantRemoveKey]: { readonly args: readonly []; readonly result: AssistantStatus };
+  readonly [IPC.assistantSetRetention]: { readonly args: readonly [RetentionDays]; readonly result: AssistantStatus };
+  readonly [IPC.assistantSetModel]: { readonly args: readonly [ChatModel]; readonly result: SetModelResult };
+  readonly [IPC.companionExpand]: { readonly args: readonly [boolean]; readonly result: void };
 }
 
 /** Arguments and result of each `ipcRenderer.sendSync` channel. Only for what must be known before the page goes on. */
@@ -158,6 +282,7 @@ export interface IpcEvents {
   /** The pending reminders, after any change from any window or from main itself (fired, snoozed). */
   readonly [IPC.remindersChanged]: readonly Reminder[];
   readonly [IPC.navigate]: WorldRoute;
+  readonly [IPC.chatEvent]: ChatEvent;
 }
 
 /** Synchronous storage over main's shared values. Same shape as zustand's `StateStorage`. */
@@ -201,6 +326,32 @@ export interface ShortcutLink {
   remove(): Promise<ShortcutResult>;
 }
 
+/** Text chat with her. Main runs the conversation; pages send text and follow its events. */
+export interface ChatLink {
+  view(): Promise<ChatSnapshot>;
+  send(text: string): Promise<ChatSendResult>;
+  stop(): Promise<void>;
+  /** Starts an empty conversation. The old one stays stored until retention deletes it. */
+  newChat(): Promise<void>;
+  deleteAll(): Promise<void>;
+  onEvent(listener: (event: ChatEvent) => void): () => void;
+}
+
+/** Chat settings. A pasted key goes to main once, encrypted with the OS keyring, and is never sent back. */
+export interface AssistantLink {
+  status(): Promise<AssistantStatus>;
+  saveKey(key: string): Promise<SaveKeyResult>;
+  removeKey(): Promise<AssistantStatus>;
+  setRetention(days: RetentionDays): Promise<AssistantStatus>;
+  setModel(model: ChatModel): Promise<SetModelResult>;
+}
+
+/** The companion window's own controls. */
+export interface CompanionLink {
+  /** Grows her window into the chat, or back. Only her own page may ask. */
+  setExpanded(expanded: boolean): Promise<void>;
+}
+
 /** What the preload exposes as `window.orca`. Nothing else is exposed. */
 export interface OrcaBridge {
   readonly appInfo: () => Promise<AppInfo>;
@@ -214,9 +365,12 @@ export interface OrcaBridge {
   readonly shortcut: ShortcutLink;
   /** Main asks the world window to show one of its pages. */
   readonly onNavigate: (listener: (route: WorldRoute) => void) => () => void;
+  readonly chat: ChatLink;
+  readonly assistant: AssistantLink;
+  readonly companion: CompanionLink;
 }
 
 /** Runtime list of the bridge's keys; the type check below keeps it in step with `OrcaBridge`. */
-export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate'] as const satisfies readonly (keyof OrcaBridge)[];
+export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion'] as const satisfies readonly (keyof OrcaBridge)[];
 type MissingBridgeKeys = Exclude<keyof OrcaBridge, (typeof ORCA_BRIDGE_KEYS)[number]>;
 export const bridgeKeysAreComplete: MissingBridgeKeys extends never ? true : never = true;

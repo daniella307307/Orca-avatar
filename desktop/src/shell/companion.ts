@@ -1,9 +1,13 @@
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { APP_ORIGIN } from './appProtocol';
+import { collapseTo, expandFrom, placeCompanion } from './placement';
 import type { Rect, ShellSettings } from './settings';
 
 /** Avatar plus a two-line bubble, and little else: every transparent pixel still blocks clicks on Linux. */
 export const COMPANION_SIZE = { width: 220, height: 340 } as const;
+
+/** Expanded into chat: room for a short conversation, the input and her portrait above it. */
+export const CHAT_SIZE = { width: 380, height: 600 } as const;
 
 /** Saving on every `move` event during a drag would write dozens of times a second. */
 const SAVE_POSITION_AFTER_MS = 400;
@@ -16,6 +20,8 @@ export interface CompanionOptions {
   readonly settings: ShellSettings;
   /** Where to open, computed when the window is built so it uses the displays connected then. */
   readonly place: () => Rect;
+  /** The displays' work areas now, for growing into chat and shrinking back. */
+  readonly displays: () => { readonly workAreas: readonly Rect[]; readonly primary: Rect };
   /** Called after she is shown or hidden, so the tray can redraw its checkbox. */
   readonly onChange: () => void;
 }
@@ -26,7 +32,11 @@ export interface Companion {
   setShown(shown: boolean): void;
   toggle(): void;
   owns(contents: WebContents): boolean;
+  /** Grows her window into chat, or back. Her remembered position stays the compact one. */
+  setExpanded(expanded: boolean): void;
 }
+
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
  * The floating companion: frameless, transparent, above other windows, on every
@@ -38,11 +48,26 @@ export function createCompanion(options: CompanionOptions): Companion {
   let shown = false;
   let quitting = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** While expanded: the compact window it grew from, and where the expanded one was put. */
+  let expanded: { readonly from: Rect; readonly at: Rect } | null = null;
+
+  /** The compact window this one stands for: the one it grew from, unless she was dragged since. */
+  const compactRect = (bounds: Rect): Rect => {
+    if (!expanded) return bounds;
+    return sameRect(bounds, expanded.at) ? expanded.from : { ...COMPANION_SIZE, ...collapseTo(bounds, COMPANION_SIZE) };
+  };
 
   const savePosition = () => {
     clearTimeout(saveTimer);
     saveTimer = undefined;
-    if (win && !win.isDestroyed()) options.settings.setCompanionPosition(win.getBounds());
+    if (win && !win.isDestroyed()) options.settings.setCompanionPosition(compactRect(win.getBounds()));
+  };
+
+  /** She cannot be resized by hand; main lets the window change size only for this. */
+  const resize = (target: BrowserWindow, rect: Rect) => {
+    target.setResizable(true);
+    target.setBounds(rect);
+    target.setResizable(false);
   };
 
   app.on('before-quit', () => {
@@ -93,7 +118,10 @@ export function createCompanion(options: CompanionOptions): Companion {
       setShown(false);
     });
     created.on('closed', () => {
-      if (win === created) win = null;
+      if (win === created) {
+        win = null;
+        expanded = null;
+      }
     });
     created.once('ready-to-show', () => {
       if (shown && options.visible) created.showInactive();
@@ -120,5 +148,22 @@ export function createCompanion(options: CompanionOptions): Companion {
     setShown,
     toggle: () => setShown(!shown),
     owns: (contents) => win !== null && !win.isDestroyed() && win.webContents === contents,
+    setExpanded(next) {
+      if (!win || win.isDestroyed() || next === (expanded !== null)) return;
+      const bounds = win.getBounds();
+      const { workAreas, primary } = options.displays();
+      if (next) {
+        const at = expandFrom(bounds, CHAT_SIZE, workAreas, primary);
+        expanded = { from: bounds, at };
+        resize(win, at);
+        expanded = { from: bounds, at: win.getBounds() };
+        // She was shown without focus; typing a message needs it. Clicking her already asked for it.
+        if (options.visible) win.focus();
+      } else {
+        const back = placeCompanion(compactRect(bounds), COMPANION_SIZE, workAreas, primary);
+        expanded = null;
+        resize(win, back);
+      }
+    },
   };
 }

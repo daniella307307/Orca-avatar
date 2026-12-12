@@ -1,0 +1,174 @@
+// @vitest-environment node
+import type Anthropic from '@anthropic-ai/sdk';
+import { AuthenticationError } from '@anthropic-ai/sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatEvent } from '../../../src/platform/contract';
+import { createReminders, type Reminders } from '../reminders/scheduler';
+import { openDatabase, type Database } from '../state/db';
+import { createAssistant, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
+import { createCredentials, type Keyring } from './credentials';
+import { frozenPrefix, PERSONA } from './prompt';
+
+/** A made-up key in the real shape. Never a real credential. */
+const KEY = 'sk-ant-test-0000-not-a-real-key-ABCDEFGH';
+
+/** Stands in for the OS keyring: reversible, and never the plain text. */
+const fakeKeyring = (): Keyring => ({
+  usable: () => true,
+  encrypt: (plain) => Buffer.from(`enc:${[...plain].reverse().join('')}`),
+  decrypt: (cipher) => [...cipher.toString().slice(4)].reverse().join(''),
+});
+
+let db: Database;
+let reminders: Reminders;
+let events: ChatEvent[];
+let clientsMade: (string | undefined)[];
+let assistant: Assistant;
+
+/** A client whose every request is refused as unauthorized, as with a revoked key. */
+const refusingClient = {
+  beta: {
+    messages: {
+      stream: () => ({
+        on: () => undefined,
+        finalMessage: async () => {
+          throw new AuthenticationError(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, undefined, new Headers());
+        },
+      }),
+    },
+  },
+} as unknown as Anthropic;
+
+const deps = (): AssistantDeps => ({
+  kv: db.kv,
+  conversations: db.conversations,
+  prefix: frozenPrefix(PERSONA),
+  credentials: createCredentials({
+    kv: db.kv,
+    keyring: fakeKeyring(),
+    env: {},
+    hasProfile: async () => false,
+    makeClient: (apiKey) => {
+      clientsMade.push(apiKey);
+      return refusingClient;
+    },
+  }),
+  scripted: null,
+  reminders,
+  openWorld: () => {},
+  update: () => {},
+  celebrate: () => {},
+  emit: (event) => events.push(event),
+});
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  events = [];
+  clientsMade = [];
+  reminders = createReminders({ table: db.reminders, fire: () => {}, changed: () => {} });
+  assistant = createAssistant(deps());
+});
+afterEach(() => {
+  assistant.stop();
+  vi.useRealTimers();
+  reminders.stop();
+  db.close();
+  vi.restoreAllMocks();
+});
+
+describe('the key stays in main', () => {
+  it('appears in no answer to a page, no chat event and no log line', async () => {
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const answers: unknown[] = [];
+    await assistant.start();
+    answers.push(await assistant.status());
+    answers.push(await assistant.saveKey(KEY));
+    answers.push(await assistant.status());
+    answers.push(await assistant.setModel('claude-opus-5-5'));
+    answers.push(await assistant.setRetention(7));
+    answers.push(assistant.send('Hello'));
+    await assistant.engine.idle();
+    answers.push(assistant.engine.view());
+    answers.push(await assistant.removeKey());
+
+    // The key was really used: the client was built with it, and the request was refused.
+    expect(clientsMade).toEqual([KEY]);
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'auth', returned: 'Hello' });
+    expect(answers[1]).toEqual({ ok: true, status: expect.objectContaining({ credentials: 'saved-key', keySaved: true }) });
+
+    const everything = JSON.stringify([answers, events, logged.map((spy) => spy.mock.calls.map((call) => call.map(String)))]);
+    expect(everything).not.toContain(KEY);
+    expect(everything).not.toContain(KEY.slice(-12));
+  });
+
+  it('reports only whether a key is saved and where access comes from', async () => {
+    expect(await assistant.status()).toEqual({ credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' });
+  });
+});
+
+describe('chat settings', () => {
+  it('keeps a retention from the offered choices only', async () => {
+    expect((await assistant.setRetention(90)).retentionDays).toBe(90);
+    expect((await assistant.setRetention(3)).retentionDays).toBe(90);
+    expect((await assistant.setRetention('7')).retentionDays).toBe(90);
+  });
+
+  it('takes only a model that serves her request, and starts the chat shown over when it changes', async () => {
+    // claude-haiku-4-5 is a real model, but it refuses the effort setting her request sends.
+    for (const refused of ['claude-haiku-4-5', 'claude-sonnet-5', 'not a model!', ' claude-sonnet-5-5 ', 42]) {
+      expect(await assistant.setModel(refused)).toEqual({ ok: false, error: 'bad-model' });
+    }
+    expect(events).toEqual([]);
+    expect(await assistant.setModel('claude-sonnet-5-5')).toMatchObject({ ok: true, status: { model: 'claude-sonnet-5-5' } });
+    expect(events.at(-1)).toMatchObject({ type: 'reset', view: { entries: [], turn: null } });
+  });
+
+  it('falls back to the default when the stored model is no longer offered', async () => {
+    db.kv.set('shell.assistant.model', 'claude-haiku-4-5');
+    expect((await assistant.status()).model).toBe('claude-opus-5-5');
+  });
+
+  it('without credentials, sends nothing and says so', async () => {
+    await assistant.start();
+    expect(assistant.send('Hi')).toEqual({ ok: true });
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'no-credentials', returned: 'Hi' });
+    expect(clientsMade).toEqual([]);
+  });
+
+  it('ignores a message that is not text', () => {
+    expect(assistant.send({ text: 'Hi' })).toEqual({ ok: false, error: 'empty' });
+  });
+});
+
+describe('retention while ORCA stays open', () => {
+  const DAY = 86_400_000;
+
+  it('deletes a conversation past the setting on the hourly check, with no new turn, until stopped at quit', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let now = Date.UTC(2026, 11, 1, 9);
+    const timed = createAssistant({ ...deps(), clock: () => now });
+    const conversation = (id: string) => db.conversations.open({ id, startedAt: now, lastAt: now, personaVersion: '2', prefixHash: 'h', model: 'claude-opus-5-5' });
+
+    conversation('quiet');
+    await timed.start();
+    await timed.setRetention(1);
+    now += DAY + 1;
+    expect(db.conversations.exists('quiet')).toBe(true);
+    vi.advanceTimersByTime(PRUNE_EVERY_MS);
+    expect(db.conversations.exists('quiet')).toBe(false);
+
+    timed.stop();
+    conversation('after-quit');
+    now += DAY + 1;
+    vi.advanceTimersByTime(PRUNE_EVERY_MS * 2);
+    expect(db.conversations.exists('after-quit')).toBe(true);
+  });
+});
+
+describe('names for the context note', () => {
+  it('come from the stored profile', () => {
+    expect(profileNames(JSON.stringify({ state: { name: ' Ada ', twinName: 'Nova' }, version: 0 }))).toEqual({ twin: 'Nova', person: 'Ada' });
+    expect(profileNames(null)).toEqual({ twin: 'Muse', person: null });
+    expect(profileNames('{broken')).toEqual({ twin: 'Muse', person: null });
+  });
+});

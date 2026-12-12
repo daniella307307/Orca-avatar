@@ -1,0 +1,264 @@
+import { randomUUID } from 'node:crypto';
+import type Anthropic from '@anthropic-ai/sdk';
+import { advanceTurn } from '../../../src/companion/chat/model';
+import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView } from '../../../src/platform/contract';
+import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
+import { contextNote, type Names, type Prefix } from './prompt';
+import { ProviderError, replyText, type Provider } from './provider';
+import { runTool, type ToolDeps } from './tools';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/**
+ * After this long without a message, the next one starts a new conversation. The prompt cache is
+ * long cold by then (5 minutes), a new session is usually a new topic, and it bounds how much
+ * history each request carries, since 5a has no compaction.
+ */
+export const IDLE_GAP_MS = 6 * HOUR;
+
+// Retention deletes conversations idle for whole days, so it can never reach the live one.
+if (IDLE_GAP_MS >= Math.min(...RETENTION_DAYS) * DAY) throw new Error('the idle gap must be shorter than the shortest retention');
+
+/** Requests in one turn before she stops calling tools: a model that keeps retrying a tool cannot loop forever. */
+export const MAX_ROUNDS = 8;
+
+export interface EngineDeps {
+  readonly table: ConversationTable;
+  readonly prefix: Prefix;
+  /** The model a new conversation uses. A conversation keeps the model it started on. */
+  readonly model: () => string;
+  /** Where replies come from, asked at every turn so a key saved meanwhile counts; null without credentials. */
+  readonly provider: () => Provider | null;
+  readonly names: () => Names;
+  readonly tools: ToolDeps;
+  readonly retentionDays: () => number;
+  /** To every window: what the companion shows while a turn runs. */
+  readonly emit: (event: ChatEvent) => void;
+  readonly clock?: () => number;
+  readonly newId?: () => string;
+  readonly log?: Pick<Console, 'error'>;
+}
+
+export interface ConversationEngine {
+  /** What a window opening now shows, numbered with the last event it holds. */
+  view(): ChatSnapshot;
+  /** Tells every window the conversation shown changed, as after a model change. */
+  refresh(): void;
+  /** Starts a turn and returns at once; the reply arrives as events. */
+  send(text: string): ChatSendResult;
+  stop(): void;
+  /** Settles a running turn, then makes the next message start a new conversation. */
+  newChat(): Promise<void>;
+  /** Settles a running turn, then deletes every conversation. */
+  deleteAll(): Promise<void>;
+  /** Deletes conversations idle longer than the retention setting. */
+  prune(): void;
+  /** Resolves when no turn is running. */
+  idle(): Promise<void>;
+}
+
+type Param = Anthropic.Beta.BetaMessageParam;
+
+const toParam = (row: MessageRow): Param => ({ role: row.role, content: JSON.parse(row.content) }) as Param;
+
+/**
+ * The conversation loop. Electron-free: main gives it the SQLite table, the provider, the tools and
+ * a way to reach every window. History is append-only: every request is the stored conversation,
+ * byte for byte as first sent, plus this turn's messages, so preserved thinking and the prompt
+ * cache both see an unchanged prefix. A turn's messages are stored together when it ends.
+ */
+export function createEngine(deps: EngineDeps): ConversationEngine {
+  const { table, prefix, emit, clock = Date.now, newId = randomUUID, log = console } = deps;
+  let running: { readonly controller: AbortController; readonly done: Promise<void> } | null = null;
+  /** The running turn as windows show it, for one that opens mid-turn. */
+  let live: ChatTurn | null = null;
+  /** The number of the last event sent. */
+  let seq = 0;
+
+  /** Sends an event to every window, numbered, and keeps the live turn in step with it. */
+  function publish(event: ChatEventBody): void {
+    if (event.type === 'thinking' || event.type === 'streaming' || event.type === 'action') live = advanceTurn(live, event);
+    emit({ ...event, seq: ++seq });
+  }
+
+  const sameBinding = (row: ConversationRow) => row.personaVersion === prefix.personaVersion && row.prefixHash === prefix.hash && row.model === deps.model();
+
+  /** The conversation the next message continues, or null when it starts a new one. */
+  function active(now: number): { readonly row: ConversationRow; readonly messages: MessageRow[] } | null {
+    const row = table.latest();
+    if (!row || !sameBinding(row)) return null;
+    const messages = table.messages(row.id);
+    if (messages.length > 0 && now - row.lastAt > IDLE_GAP_MS) return null;
+    return { row, messages };
+  }
+
+  const freshRow = (now: number): ConversationRow => ({ id: newId(), startedAt: now, lastAt: now, personaVersion: prefix.personaVersion, prefixHash: prefix.hash, model: deps.model() });
+
+  const shown = (): ChatView => ({ entries: chatEntries(active(clock())?.messages ?? []), turn: live });
+
+  /** The view a turn settles with, or null when the conversation cannot be read: the turn settles either way, so no window is left busy. */
+  function readable(): ChatView | null {
+    try {
+      return shown();
+    } catch (error) {
+      log.error('[orca] the chat could not be read', error);
+      return null;
+    }
+  }
+
+  function prune(): void {
+    const removed = table.deleteBefore(clock() - deps.retentionDays() * DAY);
+    if (removed > 0) console.info(`[orca] deleted ${removed} conversation(s) past the retention setting`);
+  }
+
+  async function turn(text: string, provider: Provider, signal: AbortSignal): Promise<{ outcome: TurnOutcome; kept: boolean }> {
+    const startedAt = clock();
+    const current = active(startedAt);
+    if (!current) prune();
+    const row = current?.row ?? freshRow(startedAt);
+    const sent: Param[] = (current?.messages ?? []).map(toParam);
+    const kept: NewMessage[] = [];
+    const keep = (message: Param, display: readonly DisplayLine[] | null, usage: unknown = null) => {
+      sent.push(message);
+      kept.push({ role: message.role, content: JSON.stringify(message.content), display: display && display.length > 0 ? JSON.stringify(display) : null, usage: usage === null ? null : JSON.stringify(usage) });
+    };
+    const assistant = (content: Anthropic.Beta.BetaContentBlockParam[], usage: unknown) => {
+      const said = replyText(content);
+      keep({ role: 'assistant', content }, said ? [{ kind: 'reply', text: said }] : null, usage);
+    };
+
+    publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text } });
+    keep({ role: 'user', content: [{ type: 'text', text }] }, [{ kind: 'user', text }]);
+    keep({ role: 'system', content: contextNote(startedAt, deps.names()) }, null);
+
+    let usage = NO_USAGE;
+    let requests = 0;
+    let firstTextMs: number | null = null;
+    let outcome: TurnOutcome = 'done';
+
+    rounds: for (;;) {
+      if (requests === MAX_ROUNDS) {
+        outcome = 'tool-limit';
+        break;
+      }
+      requests++;
+      let streamed = '';
+      let reply;
+      try {
+        reply = await provider.reply(
+          { system: prefix.system, tools: prefix.tools, messages: sent },
+          {
+            signal,
+            onText: (t) => {
+              if (t && firstTextMs === null) firstTextMs = clock() - startedAt;
+              streamed = t;
+              publish({ type: 'streaming', text: t });
+            },
+          },
+        );
+      } catch (error) {
+        outcome = error instanceof ProviderError ? error.problem : 'failed';
+        if (!(error instanceof ProviderError)) log.error('[orca] a chat turn failed', error);
+        // Stopped mid-reply: what she had said so far is kept, as text only.
+        if (outcome === 'stopped' && streamed.trim()) assistant([{ type: 'text', text: streamed.trimEnd() }], null);
+        break;
+      }
+      usage = addUsage(usage, reply.usage);
+      // Stopped between the reply and its tools: neither is kept, so no tool call is left without its result.
+      if (signal.aborted) {
+        outcome = 'stopped';
+        break;
+      }
+      const calls = reply.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === 'tool_use');
+      switch (reply.stopReason) {
+        case 'refusal':
+          // The refused reply is discarded, partial text included; earlier rounds stay.
+          outcome = 'refused';
+          break rounds;
+        case 'pause_turn':
+          assistant(reply.content, reply.rawUsage);
+          continue rounds;
+        case 'max_tokens':
+        case 'model_context_window_exceeded':
+          outcome = reply.stopReason === 'max_tokens' ? 'cut-short' : 'full';
+          // A tool call cut off mid-input is never run, and a reply holding one is not kept.
+          if (calls.length === 0) assistant(reply.content, reply.rawUsage);
+          break rounds;
+        case 'tool_use': {
+          if (calls.length === 0) break;
+          assistant(reply.content, reply.rawUsage);
+          const results = calls.map((call) => runTool(call, deps.tools));
+          const notes = results.flatMap(({ note }) => (note === null ? [] : [{ kind: 'action' as const, text: note }]));
+          for (const [i, note] of notes.entries()) publish({ type: 'action', entry: { id: `pending-${startedAt}-${requests}-${i}`, ...note } });
+          keep({ role: 'user', content: results.map(({ result }) => result) }, notes);
+          continue rounds;
+        }
+      }
+      // end_turn, stop_sequence, and a tool_use reply without a call.
+      assistant(reply.content, reply.rawUsage);
+      break;
+    }
+
+    // Nothing of hers to show: the turn is not kept, and the message goes back to the input.
+    const keepTurn = kept.some((m) => m.role === 'assistant');
+    const endedAt = clock();
+    table.open(row);
+    table.commitTurn(row.id, { startedAt, firstTextMs, totalMs: endedAt - startedAt, requests, usage, outcome }, keepTurn ? kept : [], endedAt);
+    return { outcome, kept: keepTurn };
+  }
+
+  async function settle(): Promise<void> {
+    running?.controller.abort();
+    await running?.done;
+  }
+
+  return {
+    view: () => ({ ...shown(), seq }),
+    refresh: () => publish({ type: 'reset', view: shown() }),
+    send(raw) {
+      if (running) return { ok: false, error: 'busy' };
+      if (raw.length > CHAT_TEXT_MAX) return { ok: false, error: 'too-long' };
+      const text = raw.trim();
+      if (!text) return { ok: false, error: 'empty' };
+      const provider = deps.provider();
+      if (!provider) {
+        publish({ type: 'settled', view: readable(), problem: 'no-credentials', returned: text });
+        return { ok: true };
+      }
+      const controller = new AbortController();
+      const done = turn(text, provider, controller.signal)
+        .catch((error: unknown): { outcome: TurnOutcome; kept: boolean } => {
+          log.error('[orca] a chat turn could not be stored', error);
+          return { outcome: 'failed', kept: false };
+        })
+        .then(({ outcome, kept }) => {
+          running = null;
+          live = null;
+          const view = readable();
+          // Unreadable, the conversation may not show her reply: a finished turn counts as failed, and the message goes back.
+          const problem = outcome !== 'done' ? outcome : view === null ? 'failed' : null;
+          publish({ type: 'settled', view, problem, returned: kept && view !== null ? null : text });
+        })
+        .catch((error: unknown) => log.error('[orca] a chat turn could not settle', error));
+      running = { controller, done };
+      return { ok: true };
+    },
+    stop: () => running?.controller.abort(),
+    async newChat() {
+      await settle();
+      const now = clock();
+      if (active(now)?.messages.length) table.open(freshRow(now));
+      publish({ type: 'reset', view: shown() });
+    },
+    async deleteAll() {
+      await settle();
+      table.deleteAll();
+      publish({ type: 'reset', view: shown() });
+    },
+    prune,
+    idle: async () => {
+      await running?.done;
+    },
+  };
+}

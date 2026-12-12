@@ -47,6 +47,24 @@ const bridge: OrcaBridge = {
     remove: () => invoke(IPC.shortcutRemove),
   },
   onNavigate: (listener) => on(IPC.navigate, listener),
+  chat: {
+    view: () => invoke(IPC.chatView),
+    send: (text) => invoke(IPC.chatSend, text),
+    stop: () => invoke(IPC.chatStop),
+    newChat: () => invoke(IPC.chatNew),
+    deleteAll: () => invoke(IPC.chatDeleteAll),
+    onEvent: (listener) => on(IPC.chatEvent, listener),
+  },
+  assistant: {
+    status: () => invoke(IPC.assistantStatus),
+    saveKey: (key) => invoke(IPC.assistantSaveKey, key),
+    removeKey: () => invoke(IPC.assistantRemoveKey),
+    setRetention: (days) => invoke(IPC.assistantSetRetention, days),
+    setModel: (model) => invoke(IPC.assistantSetModel, model),
+  },
+  companion: {
+    setExpanded: (expanded) => invoke(IPC.companionExpand, expanded),
+  },
 };
 
 contextBridge.exposeInMainWorld('orca', bridge);

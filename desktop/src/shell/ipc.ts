@@ -1,7 +1,9 @@
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { IPC, type IpcInvokes, type IpcSends, type IpcSyncCalls } from '../../../src/platform/contract';
+import type { Assistant } from '../assistant/assistant';
 import type { Reminders } from '../reminders/scheduler';
 import type { Peer, StateHub } from '../state/hub';
+import type { Companion } from './companion';
 import type { Keybinding } from './keybinding';
 import { isAppUrl } from './navigation';
 
@@ -48,11 +50,13 @@ export interface IpcDeps {
   readonly hub: StateHub;
   readonly reminders: Reminders;
   readonly keybinding: Keybinding;
+  readonly assistant: Assistant;
+  readonly companion: Pick<Companion, 'owns' | 'setExpanded'>;
   /** True once per app start, for the companion only. */
   readonly startupGreeting: (sender: WebContents) => boolean;
 }
 
-export function registerIpc({ hub, reminders, keybinding, startupGreeting }: IpcDeps): void {
+export function registerIpc({ hub, reminders, keybinding, assistant, companion, startupGreeting }: IpcDeps): void {
   const connected = new Set<number>();
   const peerOf = (contents: WebContents): Peer => ({
     id: contents.id,
@@ -73,6 +77,23 @@ export function registerIpc({ hub, reminders, keybinding, startupGreeting }: Ipc
   // Only the confirmation page calls this, after the person pressed its button.
   handle(IPC.shortcutInstall, (_sender, binding) => keybinding.install(binding));
   handle(IPC.shortcutRemove, () => keybinding.remove());
+
+  // Chat. Answers carry chat views and settings only: no credential is ever part of one.
+  handle(IPC.chatView, () => assistant.engine.view());
+  handle(IPC.chatSend, (_sender, text) => assistant.send(text));
+  handle(IPC.chatStop, () => assistant.engine.stop());
+  handle(IPC.chatNew, () => assistant.engine.newChat());
+  handle(IPC.chatDeleteAll, () => assistant.engine.deleteAll());
+  handle(IPC.assistantStatus, () => assistant.status());
+  // The pasted key arrives once and is never sent back: the answer says only whether it was saved.
+  handle(IPC.assistantSaveKey, (_sender, key) => assistant.saveKey(key));
+  handle(IPC.assistantRemoveKey, () => assistant.removeKey());
+  handle(IPC.assistantSetRetention, (_sender, days) => assistant.setRetention(days));
+  handle(IPC.assistantSetModel, (_sender, model) => assistant.setModel(model));
+  // Only her own page may resize her.
+  handle(IPC.companionExpand, (sender, expanded) => {
+    if (companion.owns(sender) && typeof expanded === 'boolean') companion.setExpanded(expanded);
+  });
 
   // Null, not empty values: a window that started from empty values would save them over the real ones.
   answer(IPC.stateSnapshot, null, (sender) => {

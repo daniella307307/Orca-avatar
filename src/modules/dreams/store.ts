@@ -2,15 +2,9 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { activityBus } from '../../activity/bus';
 import { jsonStorage, shareStore } from '../../platform/storage';
+import { DREAMS_KEY, newDream, parseDreams, type Dream } from './model';
 
-export const DREAM_MAX = 140;
-
-export interface Dream {
-  id: string;
-  text: string;
-  done: boolean;
-  createdAt: number;
-}
+export { DREAM_MAX, parseDreams, type Dream } from './model';
 
 interface DreamState {
   dreams: Dream[];
@@ -19,26 +13,14 @@ interface DreamState {
   remove(id: string): void;
 }
 
-/** Keeps only well-formed dreams from storage. */
-export function parseDreams(raw: unknown): Dream[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((d): Dream[] => {
-    if (!d || typeof d !== 'object') return [];
-    const { id, text, done, createdAt } = d as Record<string, unknown>;
-    if (typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return [];
-    return [{ id, text: text.slice(0, DREAM_MAX), done: done === true, createdAt: typeof createdAt === 'number' ? createdAt : 0 }];
-  });
-}
-
 /** Wishes and goals. Ticking one off tells the avatar a dream came true; the wish itself never leaves this store. */
 export const useDreams = shareStore(create<DreamState>()(
   persist(
     (set, get) => ({
       dreams: [],
       add: (text) => {
-        const clean = text.trim().slice(0, DREAM_MAX);
-        if (!clean) return;
-        set((s) => ({ dreams: [...s.dreams, { id: crypto.randomUUID(), text: clean, done: false, createdAt: Date.now() }] }));
+        const dream = newDream(text, crypto.randomUUID(), Date.now());
+        if (dream) set((s) => ({ dreams: [...s.dreams, dream] }));
       },
       toggle: (id) => {
         const dream = get().dreams.find((d) => d.id === id);
@@ -49,7 +31,7 @@ export const useDreams = shareStore(create<DreamState>()(
       remove: (id) => set((s) => ({ dreams: s.dreams.filter((d) => d.id !== id) })),
     }),
     {
-      name: 'orca.dreams.v1',
+      name: DREAMS_KEY,
       storage: jsonStorage,
       partialize: ({ dreams }) => ({ dreams }),
       merge: (persisted, current) => ({ ...current, dreams: parseDreams((persisted as { dreams?: unknown } | null)?.dreams) }),

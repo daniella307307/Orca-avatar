@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { EDGE_MARGIN, placeCompanion } from './placement';
+import { collapseTo, EDGE_MARGIN, expandFrom, placeCompanion } from './placement';
 
 const size = { width: 220, height: 340 };
 const laptop = { x: 0, y: 32, width: 1920, height: 1168 };
@@ -23,5 +23,25 @@ describe('companion placement', () => {
 
   it('falls back to the primary corner when her display is gone', () => {
     expect(placeCompanion({ x: 3000, y: 900 }, size, [laptop], laptop)).toEqual(placeCompanion(null, size, [laptop], laptop));
+  });
+});
+
+describe('the expanded chat window', () => {
+  const chat = { width: 380, height: 600 };
+
+  it('grows up and to the left from her corner, and collapses back to it', () => {
+    const compact = placeCompanion(null, size, [laptop], laptop);
+    const open = expandFrom(compact, chat, [laptop], laptop);
+    expect(open).toEqual({ ...chat, x: compact.x + 220 - 380, y: compact.y + 340 - 600 });
+    expect(collapseTo(open, size)).toEqual({ x: compact.x, y: compact.y });
+  });
+
+  it('stays whole on her display when she sits near the top-left', () => {
+    expect(expandFrom({ ...size, x: 2000, y: 10 }, chat, [laptop, external], laptop)).toEqual({ ...chat, x: 1920, y: 0 });
+  });
+
+  it('is never larger than the display', () => {
+    const small = { x: 0, y: 0, width: 1024, height: 500 };
+    expect(expandFrom({ ...size, x: 700, y: 100 }, chat, [small], small)).toEqual({ width: 380, height: 500, x: 540, y: 0 });
   });
 });

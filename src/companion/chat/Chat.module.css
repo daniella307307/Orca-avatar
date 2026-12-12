@@ -1,0 +1,214 @@
+/* Her chat, inside the expanded companion: dark glass, like her bubble. */
+.chat,
+.settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: var(--muse-text);
+  font: 500 13px/1.45 var(--font-sans);
+  user-select: text;
+}
+
+.tools {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  padding: 0 10px 6px;
+}
+
+.tool,
+.send,
+.stop,
+.danger {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--muse-line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muse-text);
+  font: 700 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.tool:disabled,
+.send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.send {
+  background: linear-gradient(135deg, var(--muse-purple), var(--muse-burgundy));
+  border-color: transparent;
+}
+.stop {
+  background: var(--muse-burgundy);
+  border-color: transparent;
+}
+.danger {
+  background: #a3173f;
+  border-color: transparent;
+}
+:is(.tool, .send, .stop, .danger, .input, .field):focus-visible {
+  outline: 2px solid var(--muse-gold);
+  outline-offset: 2px;
+}
+
+.lines {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 12px 8px;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+.user,
+.reply,
+.problem {
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.user {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: linear-gradient(135deg, var(--muse-purple), var(--muse-plum));
+}
+.reply,
+.problem {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--muse-line);
+}
+.problem p {
+  margin: 0 0 4px;
+}
+.action {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 216, 107, 0.14);
+  color: var(--muse-gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+.action::before {
+  content: '✓ ';
+}
+.empty {
+  margin: auto;
+  color: var(--muse-muted);
+}
+
+.typing {
+  align-self: flex-start;
+  display: flex;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muse-glow);
+  animation: blink 1.2s infinite var(--ease);
+}
+.typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.notice,
+.plain,
+.hint {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--muse-muted);
+  font-size: 11px;
+}
+.problem .plain {
+  padding: 0;
+}
+.hint {
+  padding-top: 4px;
+  color: var(--muse-gold);
+}
+
+.composer {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 6px 10px 10px;
+}
+.input,
+.field {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--muse-line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--muse-text);
+  font: inherit;
+}
+.input {
+  resize: none;
+}
+
+.settings {
+  gap: 8px;
+  padding: 4px 14px 12px;
+  overflow-y: auto;
+}
+.settings h2 {
+  margin: 0;
+  font: 700 16px/1.2 var(--font-display);
+}
+.settings h3 {
+  margin: 8px 0 0;
+  font: 700 13px/1.2 var(--font-sans);
+  color: var(--muse-glow);
+}
+.settings p {
+  margin: 0;
+}
+.settings > .send {
+  align-self: flex-end;
+  margin-top: 8px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.label {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muse-muted);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing span {
+    animation: none;
+  }
+}

@@ -25,9 +25,12 @@
     "desktop": "npm run desktop:build && electron . --no-sandbox --ozone-platform=x11",
     "desktop:deb": "npm run desktop:build && electron-builder --config desktop/electron-builder.yml --linux deb --publish never",
     "desktop:ram": "node desktop/tools/ram.mjs",
+    "assistant:stats": "node desktop/tools/assistant-stats.mjs",
+    "assistant:smoke": "node desktop/tools/assistant-smoke.mjs",
     "e2e:desktop": "npm run desktop:build && playwright test --config playwright.desktop.config.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@pixiv/three-vrm": "^3.6.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",

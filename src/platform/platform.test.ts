@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORCA_BRIDGE_KEYS, type AppInfo, type OrcaBridge } from './contract';
+import { ORCA_BRIDGE_KEYS, type AppInfo, type AssistantStatus, type OrcaBridge } from './contract';
 import { detectPlatform } from './index';
 import { createReplica } from './replica';
 
@@ -13,6 +13,7 @@ describe('platform detection', () => {
 
   it('is the desktop platform when the preload bridge exists, and forwards to it', async () => {
     const info: AppInfo = { name: 'ORCA', version: '1.2.3', electron: '45.0.0', packaged: true };
+    const status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' };
     const bridge: OrcaBridge = {
       appInfo: async () => info,
       storage: createReplica({ revision: 0, entries: { 'orca.me.v1': '{}' } }, () => undefined),
@@ -26,6 +27,22 @@ describe('platform detection', () => {
         remove: async () => ({ ok: false, error: 'unavailable' }),
       },
       onNavigate: () => () => undefined,
+      chat: {
+        view: async () => ({ entries: [], turn: null, seq: 0 }),
+        send: async () => ({ ok: false, error: 'empty' }),
+        stop: async () => undefined,
+        newChat: async () => undefined,
+        deleteAll: async () => undefined,
+        onEvent: () => () => undefined,
+      },
+      assistant: {
+        status: async () => status,
+        saveKey: async () => ({ ok: false, error: 'no-keyring' }),
+        removeKey: async () => status,
+        setRetention: async () => status,
+        setModel: async () => ({ ok: false, error: 'bad-model' }),
+      },
+      companion: { setExpanded: async () => undefined },
     };
     const p = detectPlatform({ orca: bridge });
     expect(p.kind).toBe('desktop');
@@ -35,6 +52,6 @@ describe('platform detection', () => {
   });
 
   it('lists exactly the keys the bridge needs', () => {
-    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate']);
+    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion']);
   });
 });

@@ -69,6 +69,13 @@ export interface StateHub {
    * screen, her line waits instead for the next window that asks (`takeHeld`).
    */
   announce(category: NotificationCategory, title: string, body: string): void;
+  /**
+   * Main's own write to a shared value (she added a dream in chat): committed and sent to every
+   * window, whose store for that key rehydrates.
+   */
+  update(key: string, value: string): void;
+  /** Something main did that her avatar shows in every window and history records, such as a dream completed in chat. */
+  raise(event: ActivityEvent): void;
   /** What `announce` held while no window was on screen, once. */
   takeHeld(): ActivityRecord[];
   /** Sends a message from main to every window. */
@@ -160,6 +167,15 @@ export function createStateHub({ kv, modules, clock = Date.now, newId = randomUU
     log = foldActivity(log, record, modules, String(window));
   };
 
+  /** Folds an event of main's own into history and relays it to every window. */
+  /** A record of main's own, folded into history and saved. Which windows hear it is the caller's choice. */
+  const remember = (event: ActivityEvent, at: number): ActivityRecord => {
+    const record: ActivityRecord = { event, at };
+    fold(MAIN_WINDOW, record);
+    saveHistory();
+    return record;
+  };
+
   /** Steps presence and tells every window's avatar when the person comes or goes. */
   const sense = (input: PresenceInput): ActivityEvent | null => {
     const step = stepPresence(presence, input);
@@ -241,14 +257,16 @@ export function createStateHub({ kv, modules, clock = Date.now, newId = randomUU
     announce(category, title, body) {
       const at = clock();
       commit(NOTIFICATIONS_KEY, withInboxEntry(kv.get(NOTIFICATIONS_KEY), { id: newId(), category, title, body, at, read: false }));
-      const record: ActivityRecord = { event: { type: 'notification.received', category }, at };
-      fold(MAIN_WINDOW, record);
-      saveHistory();
+      const record = remember({ type: 'notification.received', category }, at);
       // Only a window on screen says it now. A hidden one would say it to nobody, and again once it asked for the held line.
       const onScreen = [...peers.values()].filter((peer) => peer.shown());
       for (const peer of onScreen) peer.send(IPC.activityRelay, record);
       if (onScreen.length === 0) held = [record];
     },
+
+    update: (key, value) => commit(key, value),
+
+    raise: (event) => sendAll(IPC.activityRelay, remember(event, clock())),
 
     takeHeld() {
       const taken = held;

@@ -1,3 +1,4 @@
+import { activityBus } from '../activity/bus';
 import { joinDesktopSession } from '../app/desktopSession';
 import { dispatchAvatar } from '../avatar/engine/controller';
 import { onceRendered } from '../avatar/rendered';
@@ -10,6 +11,11 @@ const greet = () => dispatchAvatar({ type: 'activity', record: { event: { type: 
 export function startCompanion(): void {
   if (platform.kind !== 'desktop') return;
   joinDesktopSession(platform.desktop);
+  // Her thinking pose while the model works on a reply, compact or expanded.
+  platform.desktop.chat.onEvent((event) => {
+    if (event.type === 'thinking') activityBus.emit({ type: 'request.started', requestId: 'chat' });
+    else if (event.type === 'settled') activityBus.emit({ type: 'request.settled', requestId: 'chat' });
+  });
   // Waits for her to be on screen, so the wave is seen rather than played to an empty window while the model loads.
   void platform.desktop.startupGreeting().then((yes) => yes && onceRendered(greet));
 }

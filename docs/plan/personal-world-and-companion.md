@@ -338,7 +338,7 @@ Dependencies: `electron` (MIT) and `electron-builder` (MIT, dev).
 
 ### Phase 5: Voice and conversation
 
-Dependencies: `@anthropic-ai/sdk` (MIT) and `sherpa-onnx-node` (Apache-2.0, prebuilt native). Models are downloaded on first use only after you approve each download, with its size shown. Sizes are approximate, to be confirmed:
+Dependencies: `@anthropic-ai/sdk` (Apache-2.0; 1.20.0, pinned) and `sherpa-onnx-node` (Apache-2.0, prebuilt native). Models are downloaded on first use only after you approve each download, with its size shown. Sizes are approximate, to be confirmed:
 
 | Model | Purpose | Approx. size |
 |---|---|---|
@@ -347,9 +347,11 @@ Dependencies: `@anthropic-ai/sdk` (MIT) and `sherpa-onnx-node` (Apache-2.0, preb
 | Moonshine or Whisper (small/base) | speech to text | ~100–500 MB |
 | Kokoro | text to speech | ~100–330 MB |
 
-- [ ] **5a. ConversationEngine with the Claude provider.** Text chat in the companion, streaming, persona, prompt caching, and local history in SQLite. Unit: the tool loop with a fake provider. Live: a three-turn chat persists across a restart. Perf: time to first token and cache-hit rate logged.
+- [x] **5a. ConversationEngine with the Claude provider.** Text chat in the companion, streaming, persona, prompt caching, and local history in SQLite. Unit: the tool loop with a fake provider. Live: a three-turn chat persists across a restart. Perf: time to first token and cache-hit rate logged. Done ([ADR 0005](../adr/0005-conversation-engine.md)): an Electron-free engine in main with append-only history (schema 3), persona v2, five strict tools (`add_reminder`, `list_reminders`, `open_world`, `add_dream`, `complete_dream`), credentials from the environment, a keyring-encrypted key or `ant auth login`, a choice of three models, and the companion's expanded chat. Unit tests run the loop with a scripted provider: plain and tool turns, invalid tool input, refusal, `max_tokens`, `pause_turn`, Stop, a reopened database, and byte-identical prefixes across turns. The live e2e chats three turns with the scripted twin (one sets a reminder the Inbox lists), restarts, starts a new chat and deletes all. Time to first text, total time and token use are stored per turn and printed by `npm run assistant:stats`. Real-API numbers (time to first token, cache hit rate, cost per turn) wait for `npm run assistant:smoke` on a machine with credentials.
 - [ ] **5b. Voice process.** VAD, speech to text and text to speech, plus push-to-talk. Measure the latency of each stage on this CPU before choosing models.
 - [ ] **5c. Interruption, wake word and voice settings.**
+
+**Phase 5a limits.** No real request has been made yet: the smoke script is written and type-checked but not run, so time to first token, the cache hit rate and the cost per turn are unmeasured, and so is how the persona reads in practice. The scripted twin in the e2e is not Claude. There is no compaction: a conversation that outgrows the context window says so and needs New chat; the 6-hour idle gap keeps most conversations short. Stop keeps what was shown as text only, without the reply's thinking. Problems are worded in the chat but not retried for you. The model setting offers three models, checked against the claude-api skill's tables rather than by a real request. With `drop_block` set, a history edit would cost reasoning silently except for a log line; the smoke script sends `error` to catch one. Her thinking pose shows only after a one-shot performance (a greeting, a notice) ends. Focusing the expanded window for typing relies on the click; whether Mutter gives keyboard focus to a toolbar-type window on a real desktop is a manual check. A key can be stored only with a real keyring; `--password-store=basic` and keyring-less sessions refuse it by design. Main's bundle grew by about 1.4 MB with the SDK (98 KB without it, 1.47 MB with it). Idle RAM was measured under heavy memory pressure (swap full), so compact against expanded is only roughly known: the totals overlapped (306 to 394 MiB compact, 305 to 465 MiB expanded), and her renderer was about 15 MiB larger expanded.
 
 ### Phase 6: Character presence
 
@@ -374,7 +376,7 @@ Dependencies: `@anthropic-ai/sdk` (MIT) and `sherpa-onnx-node` (Apache-2.0, preb
 | 2 | `@pixiv/three-vrm-animation` | MIT | VRMA clips (runway walk, gestures) |
 | 2 | `@gltf-transform/core`, `@gltf-transform/extensions` (dev) | MIT | Wardrobe pipeline |
 | 3 | `electron`, `electron-builder` (dev) | MIT | Desktop shell and packaging |
-| 5 | `@anthropic-ai/sdk` | MIT | Conversation engine |
+| 5 | `@anthropic-ai/sdk` 1.20.0 | Apache-2.0 | Conversation engine (pulls in `standardwebhooks` MIT, `json-schema-to-ts` MIT, `@opentelemetry/api` Apache-2.0) |
 | 5 | `sherpa-onnx-node` | Apache-2.0 | Local VAD, wake word, speech to text, text to speech |
 | 5 | SQLite | n/a | `node:sqlite` built into Electron's Node if 3a confirms it, otherwise `better-sqlite3` |
 

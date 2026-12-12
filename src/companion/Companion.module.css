@@ -78,3 +78,69 @@
     transform: translateY(6px) scale(0.96);
   }
 }
+
+.chatButton,
+.collapse {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muse-line);
+  background: var(--muse-glass);
+  color: var(--muse-text);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.chatButton {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  z-index: 50;
+}
+.chatButton svg,
+.collapse svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+:is(.chatButton, .collapse):focus-visible {
+  outline: 2px solid var(--muse-gold);
+  outline-offset: 2px;
+}
+
+/* Expanded into chat: one glass panel filling the window. */
+.expanded {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--muse-glass);
+  border: 1px solid var(--muse-line);
+  user-select: auto;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 6px;
+  /* The header drags the window; its controls opt out. */
+  -webkit-app-region: drag;
+}
+.portrait {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  flex: none;
+}
+.name {
+  flex: 1;
+  margin: 0;
+  color: var(--muse-text);
+  font: 700 18px/1.2 var(--font-display);
+}

@@ -1,8 +1,13 @@
+import { loadConfig } from '@anthropic-ai/sdk/lib/credentials';
 import { app, powerMonitor, protocol, screen } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
 import { MODULE_NAMES } from '../../src/app/modules';
 import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
+import { createAssistant } from './assistant/assistant';
+import { createCredentials } from './assistant/credentials';
+import { frozenPrefix, PERSONA } from './assistant/prompt';
+import { createScriptedProvider, demoScript } from './assistant/scripted';
 import { createReminderNotices } from './reminders/notify';
 import { createReminders, type Reminders } from './reminders/scheduler';
 import { APP_ID, createAutostart } from './shell/autostart';
@@ -10,6 +15,7 @@ import { APP_SCHEME, createAppHandler } from './shell/appProtocol';
 import { COMPANION_SIZE, createCompanion } from './shell/companion';
 import { registerIpc } from './shell/ipc';
 import { createKeybinding, systemGsettings } from './shell/keybinding';
+import { electronKeyring } from './shell/keyring';
 import { launchAction, parseLaunchIntent, profileDir, type LaunchIntent } from './shell/launch';
 import { placeCompanion } from './shell/placement';
 import { installSecurity } from './shell/security';
@@ -70,11 +76,12 @@ if (!app.requestSingleInstanceLock()) {
     const world = createWorld(windows);
     const openWorld = () => world.show();
     let tray: ShellTray | undefined;
+    const displays = () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea });
     const companion = createCompanion({
       ...windows,
       settings,
-      place: () =>
-        placeCompanion(settings.companionPosition(), COMPANION_SIZE, screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea),
+      place: () => placeCompanion(settings.companionPosition(), COMPANION_SIZE, displays().workAreas, displays().primary),
+      displays,
       onChange: () => {
         tray?.refresh();
         publishCompanion();
@@ -98,6 +105,21 @@ if (!app.requestSingleInstanceLock()) {
       changed: (pending) => hub.broadcast(IPC.remindersChanged, pending),
     });
 
+    const assistant = createAssistant({
+      kv: db.kv,
+      conversations: db.conversations,
+      prefix: frozenPrefix(PERSONA),
+      credentials: createCredentials({ kv: db.kv, keyring: electronKeyring(), env: process.env, hasProfile: async () => (await loadConfig()) !== null }),
+      // The live e2e and the RAM runs: she answers from a script, and nothing goes to Anthropic.
+      scripted: process.env['ORCA_E2E_ASSISTANT'] === 'scripted' ? createScriptedProvider(demoScript(Date.now), { wordMs: 60 }) : null,
+      reminders,
+      openWorld: (route) => world.show(route),
+      update: (key, value) => hub.update(key, value),
+      celebrate: () => hub.raise({ type: 'task.completed' }),
+      emit: (event) => hub.broadcast(IPC.chatEvent, event),
+    });
+    void assistant.start();
+
     const keybinding = createKeybinding({
       gsettings: systemGsettings(process.env),
       execPath: process.execPath,
@@ -110,6 +132,8 @@ if (!app.requestSingleInstanceLock()) {
       hub,
       reminders,
       keybinding,
+      assistant,
+      companion,
       startupGreeting: (sender) => {
         const greet = greetPending && companion.owns(sender);
         if (greet) greetPending = false;
@@ -143,9 +167,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (action === 'world') world.show();
 
-    // Timers stop counting during suspend, so the scheduler re-checks the wall clock when the machine wakes.
+    // Timers stop counting during suspend, so the scheduler re-checks the wall clock when the machine wakes, and retention with it.
     powerMonitor.on('resume', () => reminders.check());
     powerMonitor.on('unlock-screen', () => reminders.check());
+    powerMonitor.on('resume', () => assistant.prune());
+    app.on('before-quit', () => assistant.stop());
     // Fires what came due while ORCA was not running, then keeps watch with every window closed.
     reminders.start();
 

@@ -1,18 +1,34 @@
+import { useState } from 'react';
 // Direct imports, not the avatar index: that one also brings the router-bound FloatingMuse and the history store.
 import { useAvatarEngine } from '../avatar/engine/controller';
 import { MuseCanvasHost, MuseSurface } from '../avatar/MuseSurface';
 import { useSpeech } from '../avatar/useSpeech';
 import { useTwinName } from '../me/profile';
+import { platform } from '../platform';
+import type { DesktopCapabilities } from '../platform';
+import { ChatPanel } from './chat/ChatPanel';
 import s from './Companion.module.css';
 
 /**
- * The floating companion, compact mode: her, her speech bubble, and a handle to
- * drag the window by. The handle stays clear of her, so clicking her still says hi.
+ * The floating companion. Compact: her, her speech bubble, a handle to drag the window by and a
+ * chat button; the handle stays clear of her, so clicking her still says hi. Expanded: her
+ * portrait above the chat.
  */
 export function Companion() {
   const state = useAvatarEngine((e) => e.state);
   const speech = useSpeech();
   const twinName = useTwinName();
+  const desktop = platform.kind === 'desktop' ? platform.desktop : null;
+  const [expanded, setExpanded] = useState(false);
+
+  // Main resizes the window first, so neither layout is ever drawn at the other's size for long.
+  const expand = (next: boolean) => {
+    if (!desktop) return;
+    void desktop.companion.setExpanded(next).then(() => setExpanded(next));
+  };
+
+  if (expanded && desktop) return <ExpandedCompanion desktop={desktop} twinName={twinName} state={state} onCollapse={() => expand(false)} />;
+
   return (
     <main className={s.companion} data-state={state} aria-label={`${twinName}, your digital twin`}>
       <div className={s.bubbleSlot} role="status" aria-live="polite">
@@ -22,6 +38,33 @@ export function Companion() {
         <MuseSurface framing="full" />
       </div>
       <div className={s.handle} title={`Drag to move ${twinName}`} />
+      {desktop && (
+        <button type="button" className={s.chatButton} aria-label={`Chat with ${twinName}`} title={`Chat with ${twinName}`} onClick={() => expand(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h16v10H9l-5 4z" />
+          </svg>
+        </button>
+      )}
+      <MuseCanvasHost />
+    </main>
+  );
+}
+
+function ExpandedCompanion({ desktop, twinName, state, onCollapse }: { desktop: DesktopCapabilities; twinName: string; state: string; onCollapse: () => void }) {
+  return (
+    <main className={`${s.companion} ${s.expanded}`} data-state={state} aria-label={`${twinName}, your digital twin`}>
+      <header className={s.header}>
+        <div className={s.portrait}>
+          <MuseSurface framing="portrait" interactive={false} mask="circle" />
+        </div>
+        <h1 className={s.name}>{twinName}</h1>
+        <button type="button" className={s.collapse} aria-label={`Back to ${twinName}`} title={`Back to ${twinName}`} onClick={onCollapse}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 12h12" />
+          </svg>
+        </button>
+      </header>
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} />
       <MuseCanvasHost />
     </main>
   );

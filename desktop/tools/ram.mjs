@@ -5,6 +5,7 @@
 // Scenarios (a tray icon exists in all of them):
 //   tray               --hidden with the companion switched off: no window ever.
 //   companion          --hidden: the companion alone, on screen.
+//   companion-expanded the companion grown into chat (her chat button pressed), on screen.
 //   companion-hidden   the companion shown, then hidden with --toggle (her window is kept, not destroyed).
 //   world              the world on /muse?quality=high at 1280x800, companion switched off.
 //   world+companion    both on screen.
@@ -26,7 +27,7 @@ const scenario = arg('scenario', 'world');
 const packaged = arg('app', undefined);
 /** The spike and 3b took 4 samples 5 s apart; more show whether memory is still settling. */
 const sampleCount = Number(arg('samples', '4'));
-const SCENARIOS = ['tray', 'companion', 'companion-hidden', 'world', 'world+companion', 'closed'];
+const SCENARIOS = ['tray', 'companion', 'companion-expanded', 'companion-hidden', 'world', 'world+companion', 'closed'];
 if (!SCENARIOS.includes(scenario)) throw new Error(`unknown scenario ${scenario}; one of ${SCENARIOS.join(', ')}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,7 +60,11 @@ const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const temp = mkdtempSync(path.join(os.tmpdir(), 'orca-ram-'));
 const env = { ...process.env, XDG_CONFIG_HOME: path.join(temp, 'config'), XDG_DATA_HOME: path.join(temp, 'data') };
 delete env.ORCA_E2E_HIDE_WINDOWS;
-const baseArgs = [...(packaged ? [] : [root]), '--no-sandbox', '--ozone-platform=x11', `--user-data-dir=${path.join(temp, 'ud')}`];
+// Nothing here can reach Anthropic: no credentials from this shell, and chat (if opened) answers from a script.
+for (const name of Object.keys(env)) if (name.startsWith('ANTHROPIC_')) delete env[name];
+env.ORCA_E2E_ASSISTANT = 'scripted';
+// --password-store=basic: the person's real keyring is never opened.
+const baseArgs = [...(packaged ? [] : [root]), '--no-sandbox', '--ozone-platform=x11', '--password-store=basic', `--user-data-dir=${path.join(temp, 'ud')}`];
 const launch = (extra, hideWindows = false) =>
   electron.launch({ executablePath: packaged, args: [...baseArgs, ...extra], cwd: root, env: hideWindows ? { ...env, ORCA_E2E_HIDE_WINDOWS: '1' } : env });
 
@@ -118,7 +123,14 @@ try {
       await world.goto('app://orca/muse?quality=high', { waitUntil: 'domcontentloaded' });
       await rendered(world);
     }
-    if (companionOn) await rendered(await pageOf(app, true));
+    if (companionOn) {
+      const companion = await pageOf(app, true);
+      await rendered(companion);
+      if (scenario === 'companion-expanded') {
+        await companion.getByRole('button', { name: /^Chat with / }).click();
+        await companion.getByRole('list', { name: 'Conversation' }).waitFor();
+      }
+    }
     await sleep(10_000); // shader compile and texture upload settle
     if (scenario === 'closed') {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.close()));

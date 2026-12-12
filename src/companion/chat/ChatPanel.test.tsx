@@ -1,0 +1,234 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot } from '../../platform/contract';
+import { ChatPanel } from './ChatPanel';
+
+const KEY = 'sk-ant-test-0000-not-a-real-key-ABCDEFGH';
+
+const stored = (entries: ChatEntry[] = []): ChatSnapshot => ({ entries, turn: null, seq: 0 });
+
+/** Main's side of the chat. `view` may be held back, to deliver events before it. */
+function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
+  const calls: string[] = [];
+  let listener: ((event: ChatEvent) => void) | null = null;
+  let seq = view instanceof Promise ? 0 : view.seq;
+  const chat: ChatLink = {
+    view: () => Promise.resolve(view),
+    send: async (text) => {
+      calls.push(`send ${text}`);
+      return text.trim() ? { ok: true } : { ok: false, error: 'empty' };
+    },
+    stop: async () => void calls.push('stop'),
+    newChat: async () => void calls.push('new'),
+    deleteAll: async () => void calls.push('delete all'),
+    onEvent: (l) => {
+      listener = l;
+      return () => (listener = null);
+    },
+  };
+  /** An event as main sends it: numbered after the last one, unless the test numbers it. */
+  const emit = async (event: ChatEventBody, at = ++seq) => act(async () => listener?.({ ...event, seq: (seq = at) }));
+  return { chat, calls, emit };
+}
+
+function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
+  const received: unknown[] = [];
+  let status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5', ...initial };
+  const assistant: AssistantLink = {
+    status: async () => status,
+    saveKey: async (key) => {
+      received.push(key);
+      if (!status.keyring) return { ok: false, error: 'no-keyring' };
+      status = { ...status, keySaved: true, credentials: 'saved-key' };
+      return { ok: true, status };
+    },
+    removeKey: async () => (status = { ...status, keySaved: false, credentials: 'none' }),
+    setRetention: async (days) => (status = { ...status, retentionDays: days }),
+    setModel: async (model) => ({ ok: true, status: (status = { ...status, model }) }),
+  };
+  return { assistant, received };
+}
+
+const show = async (chat: ChatLink, assistant = fakeAssistant().assistant) => {
+  render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" />);
+  await act(async () => undefined);
+};
+const input = () => screen.getByLabelText('Message Muse') as HTMLTextAreaElement;
+const lines = () => [...screen.getByRole('list', { name: 'Conversation' }).querySelectorAll('li')].map((li) => li.textContent);
+
+describe('the chat', () => {
+  it('shows the stored conversation, then a turn as it streams', async () => {
+    const { chat, calls, emit } = fakeChat(stored([{ id: '1.0', kind: 'user', text: 'Hi' }, { id: '2.0', kind: 'reply', text: 'Hello!' }]));
+    await show(chat);
+    expect(lines()).toEqual(['Hi', 'Hello!']);
+    fireEvent.change(input(), { target: { value: 'Remind me to stretch' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await act(async () => undefined);
+    expect(calls).toEqual(['send Remind me to stretch']);
+    expect(input().value).toBe('');
+
+    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Remind me to stretch' } });
+    expect(screen.getByLabelText('Muse is thinking')).toBeTruthy();
+    await emit({ type: 'streaming', text: 'On it.' });
+    await emit({ type: 'action', entry: { id: 'a', kind: 'action', text: 'Reminder set for Fri 11:00: Stretch' } });
+    expect(lines().slice(2)).toEqual(['Remind me to stretch', 'On it.', 'Reminder set for Fri 11:00: Stretch', '']);
+    // Still working after the action: the dots are back until she writes again.
+    expect(screen.getByLabelText('Muse is thinking')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(calls).toContain('stop');
+  });
+
+  describe('opened while she is answering', () => {
+    const action: ChatEntry = { id: 'a', kind: 'action', text: 'Reminder set for Fri 11:00: Stretch' };
+    const midTurn: ChatSnapshot = {
+      entries: [{ id: '1.0', kind: 'user', text: 'Hi' }, { id: '2.0', kind: 'reply', text: 'Hello!' }],
+      turn: { lines: [{ id: 'p', kind: 'user', text: 'Remind me to stretch' }, { id: 'a-said', kind: 'reply', text: 'On it.' }, action], streaming: '' },
+      seq: 3,
+    };
+    const whole = ['Hi', 'Hello!', 'Remind me to stretch', 'On it.', 'Reminder set for Fri 11:00: Stretch', 'Done.'];
+
+    it('shows the turn so far, then the rest of it, when the view comes first', async () => {
+      const { chat, emit } = fakeChat(midTurn);
+      await show(chat);
+      expect(lines().slice(0, 5)).toEqual(whole.slice(0, 5));
+      expect(screen.getByLabelText('Muse is thinking')).toBeTruthy();
+      await emit({ type: 'streaming', text: 'Done.' });
+      expect(lines()).toEqual(whole);
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    });
+
+    it('keeps the events that beat the view, and shows none twice', async () => {
+      let answer: (view: ChatSnapshot) => void = () => undefined;
+      const { chat, emit } = fakeChat(new Promise<ChatSnapshot>((resolve) => (answer = resolve)));
+      await show(chat);
+      // Sent while the view was on its way: the action is already in it, the text is not.
+      await emit({ type: 'action', entry: action }, 3);
+      await emit({ type: 'streaming', text: 'Done.' }, 4);
+      await act(async () => answer(midTurn));
+      expect(lines()).toEqual(whole);
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    });
+  });
+
+  it('opens with the cursor in the message box', async () => {
+    await show(fakeChat().chat);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('says what went wrong in character and plainly, and gives the message back', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat);
+    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Hello?' } });
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: 'Hello?' });
+    expect(screen.getByText('I can’t reach Claude from here right now.')).toBeTruthy();
+    expect(screen.getByText(/could not connect to Anthropic/)).toBeTruthy();
+    expect(input().value).toBe('Hello?');
+  });
+
+  it('gives the message back every time, the same message twice included', async () => {
+    const { chat, calls, emit } = fakeChat();
+    await show(chat);
+    fireEvent.change(input(), { target: { value: 'Hi' } });
+    for (const attempt of [1, 2]) {
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      await act(async () => undefined);
+      expect(input().value).toBe('');
+      // What main answers with no Claude access: the message, not kept, goes back.
+      await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: 'Hi' });
+      expect([attempt, input().value]).toEqual([attempt, 'Hi']);
+    }
+    expect(calls).toEqual(['send Hi', 'send Hi']);
+  });
+
+  it('points to the settings when there is no Claude access', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat);
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: 'Hi' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open chat settings' }));
+    await act(async () => undefined);
+    expect(screen.getByRole('region', { name: 'Chat settings' })).toBeTruthy();
+  });
+
+  it('says a request refused as invalid will not go through by sending it again, and points to the settings', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat);
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'rejected', returned: 'Hi' });
+    expect(screen.getByText(/sending it again will not help/)).toBeTruthy();
+    expect(screen.queryByText(/Try sending it again/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
+  });
+
+  it('names what goes to Claude, reminders and dreams included', async () => {
+    await show(fakeChat().chat);
+    const notice = screen.getByText(/^Sent to Anthropic’s Claude:/).textContent;
+    expect(notice).toMatch(/your messages, the local time, her name and yours, and any reminders or dreams she reads or changes for you/);
+    expect(notice).toMatch(/Nothing else goes to Claude\./);
+  });
+
+  it('New chat asks main to start one', async () => {
+    const { chat, calls } = fakeChat(stored([{ id: '1.0', kind: 'user', text: 'Hi' }]));
+    await show(chat);
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(calls).toEqual(['new']);
+  });
+});
+
+describe('chat settings', () => {
+  const open = async (assistant: AssistantLink, chat = fakeChat().chat) => {
+    await show(chat, assistant);
+    fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }));
+    await act(async () => undefined);
+  };
+
+  it('sends a pasted key once, then shows only that one is saved', async () => {
+    const { assistant, received } = fakeAssistant();
+    await open(assistant);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    await act(async () => undefined);
+    expect(received).toEqual([KEY]);
+    expect(screen.getByText('An API key is saved, encrypted by your system keyring.')).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(KEY);
+    expect(screen.getByRole('button', { name: 'Remove key' })).toBeTruthy();
+  });
+
+  it('explains why no key can be stored without a keyring', async () => {
+    const { assistant } = fakeAssistant({ keyring: false });
+    await open(assistant);
+    expect(screen.getAllByText(/no keyring ORCA can encrypt a key with/).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    await act(async () => undefined);
+    expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('');
+  });
+
+  it('deletes all conversations only after a confirmation', async () => {
+    const { chat, calls } = fakeChat();
+    await open(fakeAssistant().assistant, chat);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all conversations' }));
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all' }));
+    await act(async () => undefined);
+    expect(calls).toEqual(['delete all']);
+    expect(screen.getByText('All conversations deleted.')).toBeTruthy();
+  });
+
+  it('offers only the models ORCA can use, and switches on a choice', async () => {
+    const { assistant } = fakeAssistant();
+    await open(assistant);
+    const select = screen.getByLabelText('Model') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2']);
+    fireEvent.change(select, { target: { value: 'claude-sonnet-5-5' } });
+    await act(async () => undefined);
+    expect(select.value).toBe('claude-sonnet-5-5');
+    expect(screen.getByText('Model saved. Your next message starts a new chat with it.')).toBeTruthy();
+  });
+
+  it('changes how long conversations are kept', async () => {
+    const { assistant } = fakeAssistant();
+    await open(assistant);
+    fireEvent.change(screen.getByLabelText('Keep conversations for'), { target: { value: '7' } });
+    await act(async () => undefined);
+    expect((screen.getByLabelText('Keep conversations for') as HTMLSelectElement).value).toBe('7');
+  });
+});

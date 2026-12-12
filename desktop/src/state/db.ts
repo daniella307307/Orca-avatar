@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { ConversationRow, ConversationTable, MessageRow, StoredRole } from '../assistant/history';
 import type { ReminderRow, ReminderState } from '../reminders/model';
 
 export interface DataHomeDeps {
@@ -36,6 +37,41 @@ const MIGRATIONS: readonly string[] = [
      state TEXT NOT NULL CHECK (state IN ('pending', 'fired', 'done'))
    ) STRICT;
    CREATE INDEX reminders_by_state_due ON reminders (state, due_at)`,
+  // 3: conversations with her (Phase 5a). `content` is the message exactly as replayed to the API.
+  `CREATE TABLE conversations (
+     id TEXT PRIMARY KEY NOT NULL,
+     started_at INTEGER NOT NULL,
+     last_at INTEGER NOT NULL,
+     persona_version TEXT NOT NULL,
+     prefix_hash TEXT NOT NULL,
+     model TEXT NOT NULL
+   ) STRICT;
+   CREATE INDEX conversations_by_last ON conversations (last_at);
+   CREATE TABLE turns (
+     id INTEGER PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+     started_at INTEGER NOT NULL,
+     first_text_ms INTEGER,
+     total_ms INTEGER NOT NULL,
+     requests INTEGER NOT NULL,
+     input_tokens INTEGER NOT NULL,
+     cache_read_tokens INTEGER NOT NULL,
+     cache_write_tokens INTEGER NOT NULL,
+     output_tokens INTEGER NOT NULL,
+     outcome TEXT NOT NULL
+   ) STRICT;
+   CREATE INDEX turns_by_conversation ON turns (conversation_id);
+   CREATE TABLE messages (
+     id INTEGER PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+     turn_id INTEGER NOT NULL REFERENCES turns (id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+     content TEXT NOT NULL,
+     display TEXT,
+     usage TEXT,
+     created_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX messages_by_conversation ON messages (conversation_id, id)`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -68,6 +104,7 @@ export interface ReminderTable {
 export interface Database {
   readonly kv: Kv;
   readonly reminders: ReminderTable;
+  readonly conversations: ConversationTable;
   close(): void;
 }
 
@@ -80,8 +117,39 @@ interface ReminderRecord {
   state: ReminderState;
 }
 
+interface ConversationRecord {
+  id: string;
+  started_at: number;
+  last_at: number;
+  persona_version: string;
+  prefix_hash: string;
+  model: string;
+}
+
 /** The table's CHECK constraint and STRICT types already hold every field to its type. */
 const fromRecord = (r: ReminderRecord): ReminderRow => ({ id: r.id, text: r.text, dueAt: r.due_at, createdAt: r.created_at, firedAt: r.fired_at, state: r.state });
+
+const fromConversation = (r: ConversationRecord): ConversationRow => ({
+  id: r.id,
+  startedAt: r.started_at,
+  lastAt: r.last_at,
+  personaVersion: r.persona_version,
+  prefixHash: r.prefix_hash,
+  model: r.model,
+});
+
+/** Runs `work` in one transaction, rolled back if it throws. */
+function inTransaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 function migrate(db: DatabaseSync): void {
   const { user_version: current } = db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -89,15 +157,10 @@ function migrate(db: DatabaseSync): void {
     throw new Error(`orca.db is at schema ${current}, newer than this ORCA understands (${SCHEMA_VERSION}). Update ORCA.`);
   }
   for (let version = current; version < SCHEMA_VERSION; version++) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    inTransaction(db, () => {
       db.exec(MIGRATIONS[version] as string);
       db.exec(`PRAGMA user_version = ${version + 1}`);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 }
 
@@ -111,7 +174,8 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
   const db = new DatabaseSync(file);
   if (file !== ':memory:') chmodSync(file, 0o600);
   // A second process on the file (a source checkout next to the installed app) waits for a lock instead of failing.
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+  // secure_delete: a deleted conversation's text is overwritten in the file, not left in free pages.
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;');
   migrate(db);
 
   const get = db.prepare('SELECT value FROM kv WHERE key = ?');
@@ -130,6 +194,23 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
   const pendingReminders = db.prepare("SELECT * FROM reminders WHERE state = 'pending' ORDER BY due_at, id");
   const pruneReminders = db.prepare("DELETE FROM reminders WHERE state != 'pending' AND fired_at < ?");
 
+  const latestConversation = db.prepare('SELECT * FROM conversations ORDER BY last_at DESC, rowid DESC LIMIT 1');
+  const openConversation = db.prepare(
+    'INSERT OR IGNORE INTO conversations (id, started_at, last_at, persona_version, prefix_hash, model) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const conversationExists = db.prepare('SELECT 1 FROM conversations WHERE id = ?');
+  const conversationMessages = db.prepare('SELECT id, role, content, display FROM messages WHERE conversation_id = ? ORDER BY id');
+  const insertTurn = db.prepare(
+    `INSERT INTO turns (conversation_id, started_at, first_text_ms, total_ms, requests, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, outcome)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const insertMessage = db.prepare('INSERT INTO messages (conversation_id, turn_id, role, content, display, usage, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const touchConversation = db.prepare('UPDATE conversations SET last_at = ? WHERE id = ?');
+  const deleteConversationsBefore = db.prepare('DELETE FROM conversations WHERE last_at < ?');
+  const deleteConversations = db.prepare('DELETE FROM conversations');
+  /** Deleted pages can sit in the write-ahead log until a checkpoint; this moves them into the file, where secure_delete zeroed them. */
+  const checkpoint = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+
   return {
     kv: {
       get: (key) => (get.get(key) as { value: string } | undefined)?.value ?? null,
@@ -147,6 +228,34 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
       remove: (id) => void removeReminder.run(id),
       pending: () => (pendingReminders.all() as unknown as ReminderRecord[]).map(fromRecord),
       prune: (before) => void pruneReminders.run(before),
+    },
+    conversations: {
+      latest: () => {
+        const found = latestConversation.get() as ConversationRecord | undefined;
+        return found ? fromConversation(found) : null;
+      },
+      open: (c) => void openConversation.run(c.id, c.startedAt, c.lastAt, c.personaVersion, c.prefixHash, c.model),
+      exists: (id) => conversationExists.get(id) !== undefined,
+      messages: (id) =>
+        (conversationMessages.all(id) as unknown as { id: number; role: StoredRole; content: string; display: string | null }[]).map(
+          (r): MessageRow => ({ id: r.id, role: r.role, content: r.content, display: r.display }),
+        ),
+      commitTurn: (conversationId, stats, messages, endedAt) =>
+        inTransaction(db, () => {
+          const { usage: u } = stats;
+          const turn = insertTurn.run(conversationId, stats.startedAt, stats.firstTextMs, stats.totalMs, stats.requests, u.input, u.cacheRead, u.cacheWrite, u.output, stats.outcome);
+          for (const m of messages) insertMessage.run(conversationId, turn.lastInsertRowid, m.role, m.content, m.display, m.usage, endedAt);
+          touchConversation.run(endedAt, conversationId);
+        }),
+      deleteBefore: (cutoff) => {
+        const { changes } = deleteConversationsBefore.run(cutoff);
+        if (changes > 0) checkpoint();
+        return Number(changes);
+      },
+      deleteAll: () => {
+        deleteConversations.run();
+        checkpoint();
+      },
     },
     close: () => db.close(),
   };

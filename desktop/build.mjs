@@ -11,6 +11,9 @@ const bundle = (entry, format, fileName) =>
   build({
     configFile: false,
     logLevel: 'warn',
+    // Both run in Node, not a browser: resolve packages to their Node builds. Without this, Vite's
+    // browser defaults swap the Anthropic SDK's Node built-ins (fs, crypto...) for stubs that throw.
+    resolve: { conditions: ['node', 'import', 'module', 'default'], mainFields: ['module', 'main'] },
     build: {
       outDir: path.join(here, 'out'),
       emptyOutDir: false,
@@ -19,7 +22,8 @@ const bundle = (entry, format, fileName) =>
       minify: false,
       sourcemap: false,
       lib: { entry: path.join(here, 'src', entry), formats: [format], fileName: () => fileName },
-      rollupOptions: { external },
+      // One file each, as Electron loads them; the SDK's lazy imports are inlined.
+      rollupOptions: { external, output: { inlineDynamicImports: true } },
     },
   });
 

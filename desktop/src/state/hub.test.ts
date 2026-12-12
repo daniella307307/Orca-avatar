@@ -359,6 +359,23 @@ describe('notices main raises itself', () => {
     expect(world.relayed()).toEqual([]);
   });
 
+  it('main’s own write reaches every window, including the one that last wrote the key', () => {
+    const { db, hub, world, companion } = setup();
+    hub.write(world.id, { key: 'orca.dreams.v1', value: '{"state":{"dreams":[]},"version":0}' });
+    hub.update('orca.dreams.v1', '{"state":{"dreams":[{"id":"d"}]},"version":0}');
+    expect(db.kv.get('orca.dreams.v1')).toBe('{"state":{"dreams":[{"id":"d"}]},"version":0}');
+    expect(world.changes()).toEqual(['orca.dreams.v1']);
+    expect(companion.changes()).toEqual(['orca.dreams.v1', 'orca.dreams.v1']);
+  });
+
+  it('an event main raises reaches every avatar and history', () => {
+    const { hub, world, companion, history } = setup();
+    hub.raise({ type: 'task.completed' });
+    expect(world.relayed()).toEqual([{ type: 'task.completed' }]);
+    expect(companion.relayed()).toEqual([{ type: 'task.completed' }]);
+    expect(history().entries.map((e) => e.label)).toEqual(['Made a dream come true']);
+  });
+
   it('broadcast reaches every window', () => {
     const { hub, world, companion } = setup();
     hub.broadcast('orca:reminders-changed', [{ id: 'a', text: 't', dueAt: 1 }]);

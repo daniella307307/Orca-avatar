@@ -1,4 +1,4 @@
-import type { ActivityLink, AppInfo, OnceKey, ReminderLink, SharedStorage, ShortcutLink, WorldRoute } from './contract';
+import type { ActivityLink, AppInfo, AssistantLink, ChatLink, CompanionLink, OnceKey, ReminderLink, SharedStorage, ShortcutLink, WorldRoute } from './contract';
 
 /** Capabilities that exist only inside the Electron shell. */
 export interface DesktopCapabilities {
@@ -14,6 +14,10 @@ export interface DesktopCapabilities {
   /** The opt-in GNOME shortcut for `orca --toggle`. */
   readonly shortcut: ShortcutLink;
   onNavigate(listener: (route: WorldRoute) => void): () => void;
+  /** Text chat with her. The conversation runs in main, which holds the API credential. */
+  readonly chat: ChatLink;
+  readonly assistant: AssistantLink;
+  readonly companion: CompanionLink;
 }
 
 /**

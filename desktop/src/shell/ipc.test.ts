@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Reminders } from '../reminders/scheduler';
 import type { StateHub } from '../state/hub';
+import type { IpcDeps } from './ipc';
 import type { Keybinding } from './keybinding';
 
 /** `ipcMain.on` listeners by channel: the test plays the part of a page sending to main. */
@@ -24,7 +25,14 @@ function fromPage(channel: string, ...args: unknown[]): unknown {
 }
 
 function register(hub: Partial<StateHub>) {
-  registerIpc({ hub: hub as StateHub, reminders: {} as Reminders, keybinding: {} as Keybinding, startupGreeting: () => false });
+  registerIpc({
+    hub: hub as StateHub,
+    reminders: {} as Reminders,
+    keybinding: {} as Keybinding,
+    assistant: {} as IpcDeps['assistant'],
+    companion: {} as IpcDeps['companion'],
+    startupGreeting: () => false,
+  });
 }
 
 afterEach(() => {

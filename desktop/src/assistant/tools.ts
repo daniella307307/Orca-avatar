@@ -1,0 +1,217 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import { REMINDER_TEXT_MAX, type AddReminderResult, type Reminder, type ReminderError, type WorldRoute } from '../../../src/platform/contract';
+import type { DreamsEditor } from './dreams';
+import { localIso, parseInstant, shortTime } from './time';
+
+/** What her tools act on. Main gives the real reminders, dreams and world; tests give fakes. */
+export interface ToolDeps {
+  /** The 4c reminders module: `add` runs the same checks as the inbox form. */
+  readonly reminders: { add(raw: unknown): AddReminderResult; list(): readonly Reminder[] };
+  readonly dreams: DreamsEditor;
+  readonly openWorld: (route: WorldRoute) => void;
+}
+
+/** A tool's answer: JSON for the model, and the line the chat shows when it did something. */
+export interface ToolOutcome {
+  readonly content: unknown;
+  readonly isError: boolean;
+  readonly note: string | null;
+}
+
+interface Tool {
+  readonly definition: Anthropic.Beta.BetaTool;
+  /** Null when the input does not match the schema: the tool does not run. */
+  execute(raw: unknown, deps: ToolDeps): ToolOutcome | null;
+}
+
+/** Strict tools stream their input as it is generated, so the server no longer validates it: every input is parsed here before a tool runs. */
+function defineTool<I>(
+  definition: Omit<Anthropic.Beta.BetaTool, 'strict' | 'eager_input_streaming'>,
+  parse: (raw: Readonly<Record<string, unknown>>) => I | null,
+  run: (input: I, deps: ToolDeps) => ToolOutcome,
+): Tool {
+  const keys = Object.keys(definition.input_schema.properties ?? {}).sort();
+  return {
+    definition: { ...definition, strict: true, eager_input_streaming: true },
+    execute(raw, deps) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+      const record = raw as Record<string, unknown>;
+      // additionalProperties: false, and every property is required.
+      if (Object.keys(record).sort().join() !== keys.join()) return null;
+      const input = parse(record);
+      return input === null ? null : run(input, deps);
+    },
+  };
+}
+
+const ok = (content: unknown, note: string | null): ToolOutcome => ({ content, isError: false, note });
+const failed = (content: unknown): ToolOutcome => ({ content, isError: true, note: null });
+const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+/** Main's refusal codes, worded for the model so it can explain them. */
+const REMINDER_PROBLEMS: Readonly<Record<ReminderError, string>> = {
+  empty: 'The reminder text was empty.',
+  'too-long': `The text is longer than ${REMINDER_TEXT_MAX} characters.`,
+  'bad-time': 'The time was not an RFC 3339 date-time with an offset.',
+  past: 'That time has already passed.',
+  'too-far': 'That is more than a year ahead.',
+  'too-many': '100 reminders are already waiting; one has to be deleted in the Inbox first.',
+};
+
+const asSeen = (r: Pick<Reminder, 'text' | 'dueAt'>) => ({ text: r.text, due: localIso(r.dueAt) });
+
+const addReminder = defineTool(
+  {
+    name: 'add_reminder',
+    description:
+      'Set a reminder. At the given time ORCA shows a desktop notification with the text, even if every ORCA window is closed, and it appears in the Inbox. ' +
+      'Call this when the person asks to be reminded of something and you know what and when. Work out `due` from the local time in the latest context note; if the time is unclear, ask instead of guessing.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: `What to remind them of, as a short line in their words, such as "Call Mum". At most ${REMINDER_TEXT_MAX} characters.` },
+        due: { type: 'string', format: 'date-time', description: 'When, as an RFC 3339 date-time with the local UTC offset, such as 2026-12-11T15:30:00+01:00.' },
+      },
+      required: ['text', 'due'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['text']);
+    const due = text(r['due']);
+    return t === null || due === null ? null : { text: t, due };
+  },
+  (input, { reminders }) => {
+    // The 4c module checks text and time exactly as it does for the inbox form; an unreadable time is its `bad-time`.
+    const result = reminders.add({ text: input.text, dueAt: parseInstant(input.due) ?? Number.NaN });
+    if (!result.ok) return failed({ ok: false, error: result.error, detail: REMINDER_PROBLEMS[result.error] });
+    return ok({ ok: true, reminder: asSeen(result.reminder) }, `Reminder set for ${shortTime(result.reminder.dueAt)}: ${result.reminder.text}`);
+  },
+);
+
+const listReminders = defineTool(
+  {
+    name: 'list_reminders',
+    description:
+      'List the reminders that have not fired yet, soonest first, with their local times. Call this only when the person asks about their reminders, never on your own initiative.',
+    input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  () => ({}),
+  (_input, { reminders }) => {
+    const pending = reminders.list();
+    return ok({ reminders: pending.map(asSeen) }, 'Checked your reminders');
+  },
+);
+
+/** Places her `open_world` tool may open, and how the chat names them. */
+const PLACES = {
+  world: { route: '/muse', label: 'your twin’s world' },
+  me: { route: '/', label: 'your profile' },
+  diary: { route: '/diary', label: 'your diary' },
+  dreams: { route: '/dreams', label: 'your dreams' },
+  inbox: { route: '/inbox', label: 'your inbox' },
+} as const satisfies Record<string, { readonly route: WorldRoute; readonly label: string }>;
+type Place = keyof typeof PLACES;
+const isPlace = (v: unknown): v is Place => typeof v === 'string' && Object.hasOwn(PLACES, v);
+
+const openWorld = defineTool(
+  {
+    name: 'open_world',
+    description:
+      "Open ORCA's main window on one of its pages. Call this when the person asks to see something there. " +
+      'world: the 3D room where they can see you, your outfits and the wardrobe. me: their profile. diary: their diary. dreams: their list of dreams and goals. inbox: notifications and reminders.',
+    input_schema: {
+      type: 'object',
+      properties: { place: { type: 'string', enum: Object.keys(PLACES), description: 'Which page to open.' } },
+      required: ['place'],
+      additionalProperties: false,
+    },
+  },
+  (r) => (isPlace(r['place']) ? { place: r['place'] } : null),
+  ({ place }, deps) => {
+    deps.openWorld(PLACES[place].route);
+    return ok({ ok: true, opened: place }, `Opened ${PLACES[place].label}`);
+  },
+);
+
+const addDream = defineTool(
+  {
+    name: 'add_dream',
+    description:
+      'Add a dream (a wish or a goal) to the Dreams page. Call this only when the person asks you to keep one, or says yes when you offer. Use their words, shortened if needed. At most 140 characters.',
+    input_schema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'The dream, such as "See the northern lights".' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['text']);
+    return t === null ? null : { text: t };
+  },
+  (input, { dreams }) => {
+    const result = dreams.add(input.text);
+    if (!result.ok) return failed({ ok: false, error: 'empty', detail: 'The dream text was empty.' });
+    return ok({ ok: true, dream: result.dream.text }, `Added to your dreams: ${result.dream.text}`);
+  },
+);
+
+const DREAM_PROBLEMS = {
+  'not-found': 'No open dream matches. `open` is how many open dreams they have; ask them which one they meant.',
+  ambiguous: 'More than one open dream matches; `candidates` lists them. Ask which one.',
+  'already-done': 'That dream is already marked as come true.',
+} as const;
+
+const completeDream = defineTool(
+  {
+    name: 'complete_dream',
+    description:
+      'Mark one of their dreams as come true. Call this when the person says they did it or that it happened. ' +
+      'Name the dream by its text, or enough of it to pick out one. If several match, the result lists them so you can ask which one; if none matches, it says only how many are open, so ask them which dream they meant.',
+    input_schema: {
+      type: 'object',
+      properties: { dream: { type: 'string', description: 'The dream as it reads on their list, or a distinctive part of it.' } },
+      required: ['dream'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['dream']);
+    return t === null ? null : { dream: t };
+  },
+  (input, { dreams }) => {
+    const result = dreams.complete(input.dream);
+    if (result.ok) return ok({ ok: true, completed: result.dream.text }, `Dream came true: ${result.dream.text}`);
+    const named = result.error === 'not-found' ? { open: result.open } : { candidates: result.candidates };
+    return failed({ ok: false, error: result.error, detail: DREAM_PROBLEMS[result.error], ...named });
+  },
+);
+
+/**
+ * Every tool she has, in a fixed order. The whole set is declared from a conversation's first
+ * request: adding or reordering one would change the prefix that preserved thinking and the prompt
+ * cache depend on, which starts a new conversation (the prefix hash changes).
+ */
+const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream];
+
+export const TOOL_DEFINITIONS: readonly Anthropic.Beta.BetaTool[] = TOOLS.map((t) => t.definition);
+
+const byName = new Map(TOOLS.map((t) => [t.definition.name, t]));
+
+/** One `tool_use` block, run: its `tool_result` for the model, and the chat's line for it, if any. */
+export function runTool(block: Pick<Anthropic.Beta.BetaToolUseBlock, 'id' | 'name' | 'input'>, deps: ToolDeps): { result: Anthropic.Beta.BetaToolResultBlockParam; note: string | null } {
+  const answer = (content: unknown, isError: boolean) => ({ type: 'tool_result' as const, tool_use_id: block.id, content: JSON.stringify(content), ...(isError ? { is_error: true } : {}) });
+  const tool = byName.get(block.name);
+  if (!tool) return { result: answer({ error: 'unknown-tool', name: block.name }, true), note: null };
+  let outcome: ToolOutcome | null;
+  try {
+    outcome = tool.execute(block.input, deps);
+  } catch (error) {
+    console.error(`[orca] the ${block.name} tool failed`, error);
+    return { result: answer({ ok: false, error: 'failed', detail: 'ORCA could not do that just now.' }, true), note: null };
+  }
+  // Not run: the input does not match the schema. Answered as the docs say for unparseable input, so the model can retry.
+  if (outcome === null) return { result: answer({ INVALID_JSON: JSON.stringify(block.input) }, true), note: null };
+  return { result: answer(outcome.content, outcome.isError), note: outcome.note };
+}

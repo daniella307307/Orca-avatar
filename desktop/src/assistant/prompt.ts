@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto';
+import type Anthropic from '@anthropic-ai/sdk';
+import personaSource from '../../assistant/persona.md?raw';
+import { localIso, localTimeZone, spokenTime } from './time';
+import { TOOL_DEFINITIONS } from './tools';
+
+export interface Persona {
+  /** From the file's front matter. Raise it with every edit: a conversation stays on the version it started with. */
+  readonly version: string;
+  readonly text: string;
+}
+
+const FRONT_MATTER = /^---\nversion: ([1-9]\d*)\n---\n([\s\S]+)$/;
+
+/** The persona file: `version` in front matter, then the system prompt. A malformed file is a build mistake and throws. */
+export function parsePersona(source: string): Persona {
+  const match = FRONT_MATTER.exec(source.replace(/\r\n/g, '\n'));
+  const text = match?.[2]?.trim();
+  if (!match || !text) throw new Error('persona.md needs front matter with a version, then the prompt');
+  return { version: match[1]!, text };
+}
+
+/**
+ * What every request of a conversation starts with, byte for byte: the system prompt and the tools.
+ * The persona block carries the cache breakpoint, so the prefix is cached once and read on every
+ * later request of every conversation with the same persona.
+ */
+export interface Prefix {
+  readonly personaVersion: string;
+  readonly system: readonly Anthropic.Beta.BetaTextBlockParam[];
+  readonly tools: readonly Anthropic.Beta.BetaTool[];
+  /** Short SHA-256 of the system prompt and tools: a stored conversation continues only under the same hash. */
+  readonly hash: string;
+}
+
+export function frozenPrefix(persona: Persona, tools: readonly Anthropic.Beta.BetaTool[] = TOOL_DEFINITIONS): Prefix {
+  const system = [{ type: 'text' as const, text: persona.text, cache_control: { type: 'ephemeral' as const } }];
+  const hash = createHash('sha256').update(JSON.stringify({ system, tools })).digest('hex').slice(0, 16);
+  return { personaVersion: persona.version, system, tools, hash };
+}
+
+export const PERSONA: Persona = parsePersona(personaSource);
+
+/** Who is talking, as the profile says now. */
+export interface Names {
+  readonly twin: string;
+  /** Null when they have not set one. */
+  readonly person: string | null;
+}
+
+/**
+ * The context note appended after each of their messages as a `role: "system"` message. It is
+ * never edited afterwards, so the prefix of every later request stays as it was. The mode
+ * (Coding, Studying...) joins it in Phase 7a.
+ */
+export function contextNote(now: number, names: Names): string {
+  return [
+    `Local time: ${spokenTime(now)} (${localIso(now)}, ${localTimeZone()}).`,
+    `Your name: ${names.twin}.`,
+    names.person ? `Their name: ${names.person}.` : 'They have not set a name.',
+  ].join('\n');
+}

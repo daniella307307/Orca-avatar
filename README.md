@@ -54,12 +54,25 @@ npm run desktop:deb   # builds desktop/release/orca_<version>_amd64.deb
 - The tray menu has Open world, Show companion, Greet me at startup, Start on login, Set up a keyboard shortcut… and Quit. With "Greet me at startup" on (the default), she waves and says hello once when ORCA starts.
 - **Reminders.** The Inbox has a Reminders section in the desktop app: write what to be reminded of, then press In 10 minutes, In 1 hour or Tomorrow at 9:00, or pick a time. ORCA reminds you even with every window closed, as long as it runs in the tray: a desktop notification from ORCA with Snooze 10 min and Done, an inbox entry, and her "Psst, you have a reminder." (in the next window you see, if none was on screen). Clicking the notification opens the Inbox. A reminder that came due while ORCA was not running shows at the next start, marked late. The browser app has no reminders, because a closed tab cannot fire one.
 - **Keyboard shortcut.** "Set up a keyboard shortcut…" in the tray shows exactly what it will add to GNOME (one custom shortcut, "ORCA companion", running `orca --toggle`) and lets you pick the keys (`<Super><Alt>o` by default) before you confirm. Your other shortcuts are kept. "Remove keyboard shortcut" in the tray takes it out again; so does GNOME Settings, Keyboard, Custom Shortcuts. Installed app on GNOME only.
+- **Chat with her.** The round button by her feet grows the companion into a chat, with the cursor in the message box; the − button at the top right puts her back where she was. Write a message and press Enter (Shift+Enter for a new line). Her reply streams in; Stop ends it early. She can set and list reminders, add a dream or mark one as come true, and open a page of the world when you ask. Each thing she does shows as a line with a tick. New chat starts over; a conversation also starts over after 6 hours without a message. Chat settings show where her Claude access comes from, how long conversations are kept (30 days by default) and the model (Claude Opus 5.5, Sonnet 5.5 or Fable 5.2), and have Delete all conversations.
 - "Start on login" is off until you tick it. It writes `~/.config/autostart/com.orca.app.desktop`, and only works in the installed app.
 - The desktop app keeps its data in `~/.local/share/orca/orca.db`, separate from the browser app. It starts empty.
 - `npm run desktop` and the installed app share that data file and run as one instance, with one profile folder, `~/.config/com.orca.app`. Whichever starts second hands its command line to the one already running and quits, so a source checkout does not run next to the installed app.
 - The browser app is unchanged and does not need any of this.
 
-How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#desktop-shell), [ADR 0001](docs/adr/0001-desktop-shell.md) and [ADR 0004](docs/adr/0004-shared-state.md).
+How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#desktop-shell), [ADR 0001](docs/adr/0001-desktop-shell.md), [ADR 0004](docs/adr/0004-shared-state.md) and [ADR 0005](docs/adr/0005-conversation-engine.md).
+
+### Setting up Claude access
+
+Chat uses Claude through Anthropic's API, billed to your Anthropic account: Claude Opus 5.5 (`claude-opus-5-5`) by default, or Claude Sonnet 5.5 (half the price) or Claude Fable 5.2 (the most capable, twice the price), chosen in chat settings. ORCA offers only models that take everything its requests send. ORCA uses the first access it finds, in this order:
+
+1. `ANTHROPIC_API_KEY` in the environment ORCA starts in.
+2. An API key pasted in the chat settings. ORCA stores it only if your desktop has a keyring to encrypt it with (GNOME Keyring or KWallet); otherwise it says so and keeps nothing. The key stays in ORCA's main process: the chat page only ever learns that a key is saved, and can remove it.
+3. A sign-in from Anthropic's CLI: `ant auth login` (a Claude Console account, separate from claude.ai).
+
+A saved key comes before the sign-in, so a sign-in that has expired cannot hide a key you pasted to replace it. Without any of these, she tells you how to set it up and nothing is sent.
+
+`npm run assistant:stats` prints each turn's time to first text, total time and token use (input, cache read, cache write, output) from the data file, without any message text. `npm run assistant:smoke` sends two short real turns and prints the same numbers; it bills your account, so it only runs when you start it.
 
 ## How it fits together
 
@@ -95,14 +108,15 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Recipes are in [doc
 | Dream ticked off | celebrating | 5 |
 | No input for 60 s or tab hidden | idle | 0 |
 
-She never infers mood, never scores productivity, and milestones never reward work volume.
+From your activity she never infers mood, never scores productivity, and milestones never reward work volume. In chat she may guess how you feel from what you write, and says so (see Privacy).
 
 ## Privacy
 
 - Events carry categories only: no titles, record contents, names or IDs. The TypeScript types enforce this.
-- Your diary entries, dreams, name and favourites are stored only on this device (in the browser, or in the desktop app's data file) and never enter the activity history. The timeline shows generic labels such as "Visited Dreams" or "Wrote something". Unknown module ids are never echoed.
+- Your diary entries, dreams, name and favourites are stored only on this device (in the browser, or in the desktop app's data file) and never enter the activity history. The timeline shows generic labels such as "Visited Dreams" or "Wrote something". Unknown module ids are never echoed. Chat is the one way some of it reaches Anthropic, as the Chat item below says.
 - Activity history is kept for 14 days and can be cleared from the Activity panel. There is no backend.
-- A reminder's text stays in the desktop app's data file, its inbox entry and your desktop's notification. Your twin and the activity history only learn that a reminder arrived.
+- A reminder's text stays in the desktop app's data file, its inbox entry and your desktop's notification, unless you ask her about your reminders in chat (see Chat). Your twin and the activity history only learn that a reminder arrived.
+- **Chat.** What goes to Anthropic's Claude: what you write to her, the local time, her name and yours (if you set one), and the text of any reminder or dream she reads or changes for you. She reads your reminders only when you ask about them, and a dream only when you ask her to add one or mark one as come true; when she cannot tell which dream you mean, the dreams that match go too, so she can ask. Nothing else from ORCA or your computer goes to Claude. The conversation history stays in the desktop app's data file and is sent back with each message of the same conversation, as the API needs. Conversations are deleted once they are older than the setting, 30 days by default (1 day to 1 year in chat settings): ORCA checks when it starts, every hour while it runs, and when the computer wakes. Delete all conversations removes them at once. She may guess how you feel from what you write, says the guess so you can correct it, and never acts on it unconfirmed; she does not diagnose, and she sees nothing you do outside the chat.
 
 ## Performance
 
