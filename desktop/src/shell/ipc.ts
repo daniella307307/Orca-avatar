@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { IPC, WORLD_ROUTES, type IpcInvokes, type IpcSends, type IpcSyncCalls, type WorldRoute } from '../../../src/platform/contract';
+import { IPC, WORLD_ROUTES, type IpcInvokes, type IpcSends, type IpcSyncCalls, type OrcaWindow, type WorldRoute } from '../../../src/platform/contract';
 import type { Assistant } from '../assistant/assistant';
 import type { Reminders } from '../reminders/scheduler';
 import type { Peer, StateHub } from '../state/hub';
@@ -52,7 +52,7 @@ export interface IpcDeps {
   readonly reminders: Reminders;
   readonly keybinding: Keybinding;
   readonly assistant: Assistant;
-  readonly companion: Pick<Companion, 'owns' | 'setExpanded'>;
+  readonly companion: Pick<Companion, 'owns' | 'setExpanded' | 'setShown'>;
   readonly voice: Voice;
   readonly openWorld: (route: WorldRoute) => void;
   /** True once per app start, for the companion only. */
@@ -68,6 +68,7 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
     },
     shown: () => !contents.isDestroyed() && (BrowserWindow.fromWebContents(contents)?.isVisible() ?? false),
   });
+  const windowOf = (sender: WebContents): OrcaWindow => (companion.owns(sender) ? 'companion' : 'world');
 
   handle(IPC.appInfo, () => ({ name: app.getName(), version: app.getVersion(), electron: process.versions.electron, packaged: app.isPackaged }));
   handle(IPC.startupGreeting, (sender) => startupGreeting(sender));
@@ -83,7 +84,7 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
 
   // Chat. Answers carry chat views and settings only: no credential is ever part of one.
   handle(IPC.chatView, () => assistant.engine.view());
-  handle(IPC.chatSend, (_sender, text) => assistant.send(text));
+  handle(IPC.chatSend, (sender, text) => assistant.send(text, { spoken: false, from: windowOf(sender) }));
   handle(IPC.chatStop, () => assistant.engine.stop());
   handle(IPC.chatNew, () => assistant.engine.newChat());
   handle(IPC.chatDeleteAll, () => assistant.engine.deleteAll());
@@ -109,15 +110,14 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   handle(IPC.voiceDownload, () => voice.download());
   handle(IPC.voiceCancelDownload, () => voice.cancelDownload());
   handle(IPC.voiceSetRate, (_sender, rate) => voice.setRate(rate));
+  // The world's chat drives the microphone too, but only her page captures it: asked from anywhere else, she is shown first.
   handle(IPC.voiceListen, (sender) => {
-    if (companion.owns(sender)) voice.listen();
+    const from = windowOf(sender);
+    if (from === 'world') companion.setShown(true);
+    voice.listen(from);
   });
-  handle(IPC.voiceFinish, (sender) => {
-    if (companion.owns(sender)) voice.finish();
-  });
-  handle(IPC.voiceCancel, (sender) => {
-    if (companion.owns(sender)) voice.cancel();
-  });
+  handle(IPC.voiceFinish, () => voice.finish());
+  handle(IPC.voiceCancel, () => voice.cancel());
   handle(IPC.voiceMicrophoneFailed, (sender) => {
     if (companion.owns(sender)) voice.microphoneFailed();
   });

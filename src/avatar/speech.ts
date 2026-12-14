@@ -16,8 +16,14 @@ export function speechFor(state: AvatarState, notification?: NotificationCategor
     case 'interacting':
       return 'Hehe, hi!';
     case 'thinking':
-      return 'Hang on, loading…';
-    default:
+      return 'Hmm, let me think…';
+    // Her voice and the chat already say these, so a bubble would only repeat them.
+    case 'listening':
+    case 'talking':
+    case 'idle':
+    case 'exploring':
+    case 'working':
+    case 'reading':
       return null;
   }
 }

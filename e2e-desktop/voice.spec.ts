@@ -138,6 +138,15 @@ function messages(file: string): { role: string; content: string }[] {
   }
 }
 
+function herShown(file: string): string | null {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return (db.prepare(`SELECT value FROM kv WHERE key = 'orca.companion.shown'`).get() as { value: string } | undefined)?.value ?? null;
+  } finally {
+    db.close();
+  }
+}
+
 const microphone = (page: Page) => page.evaluate(() => navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => (s.getTracks().forEach((t) => t.stop()), 'granted'), (e: Error) => e.name));
 
 const recordPhases = (page: Page) =>
@@ -148,13 +157,13 @@ const recordPhases = (page: Page) =>
   });
 const phasesOn = (page: Page) => page.evaluate(() => (window as unknown as Seen).__phases.join(' > '));
 
-async function voiceOn() {
+async function voiceOn({ claudeAccess = true } = {}) {
   const fx = await fixture();
   profile = createProfile();
   shell = await launchShell({
     profile,
     args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${fx.microphone}%noloop`],
-    env: { ORCA_E2E_VOICE: 'scripted', ORCA_E2E_VOICE_CATALOG: fx.catalogue, ORCA_E2E_ASSISTANT: 'scripted' },
+    env: { ORCA_E2E_VOICE: 'scripted', ORCA_E2E_VOICE_CATALOG: fx.catalogue, ...(claudeAccess ? { ORCA_E2E_ASSISTANT: 'scripted' } : {}) },
   });
   const app = shell.app;
   const her = await companionPage(app);
@@ -381,4 +390,68 @@ test('Cancel while she listens sends nothing to the chat', async () => {
   expect(messages(database).filter((m) => m.role === 'user')).toEqual([]);
   await her.getByRole('button', { name: 'Chat with Muse' }).click();
   await expect(her.getByRole('list', { name: 'Conversation' }).getByText('Say hi to Muse.')).toBeVisible();
+});
+
+/** Every distinct value of `data-state` on the matching element, in order, noted from the moment this runs. */
+const recordStates = (page: Page, selector: string) =>
+  page.evaluate((sel) => {
+    const seen: string[] = [];
+    const note = () => {
+      const now = document.querySelector(sel)?.getAttribute('data-state');
+      if (now && seen.at(-1) !== now) seen.push(now);
+    };
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+    note();
+    (window as unknown as { __states: string[] }).__states = seen;
+  }, selector);
+const statesOf = (page: Page) => page.evaluate(() => (window as unknown as { __states: string[] }).__states);
+
+test('she listens, thinks and talks in the companion and in the world together, and both settle after', async () => {
+  test.setTimeout(300_000);
+  const { app, her, world, database } = await voiceOn();
+  await world.goto('app://orca/muse', { waitUntil: 'domcontentloaded' });
+  await world.getByRole('tab', { name: 'Chat' }).click();
+  // Her startup hello is a performance that outranks listening, so let it end first, in both windows.
+  await expect.poll(() => her.evaluate(() => document.documentElement.dataset['wardrobeItems'] ?? ''), { timeout: 60_000 }).not.toBe('');
+  await expect(her.locator('main')).toHaveAttribute('data-state', 'idle', { timeout: 30_000 });
+  await expect(world.locator('[role=status][data-state]')).toHaveAttribute('data-state', 'idle', { timeout: 30_000 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'ORCA companion')!.close());
+  await expect.poll(() => herShown(database)).toBe('false');
+
+  await recordStates(her, 'main[data-state]');
+  await recordStates(world, '[role=status][data-state]');
+  await recordPhases(world);
+
+  await world.getByRole('button', { name: 'Talk to Muse' }).click();
+  await expect.poll(() => herShown(database)).toBe('true');
+  await expect(her.locator('main')).toHaveAttribute('data-state', 'listening', { timeout: 10_000 });
+  await expect(world.locator('[role=status][data-state]')).toHaveAttribute('data-state', 'listening');
+
+  await expect.poll(() => phasesOn(world), { timeout: 60_000 }).toBe('listening > hearing > transcribing > speaking > ready');
+  await expect(her.locator('main')).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
+  await expect(world.locator('[role=status][data-state]')).toHaveAttribute('data-state', 'idle', { timeout: 15_000 });
+
+  for (const [name, page] of [['companion', her], ['world', world]] as const) {
+    const seen = await statesOf(page);
+    const first = (state: string) => seen.indexOf(state);
+    expect(seen, name).toEqual(expect.arrayContaining(['listening', 'thinking', 'talking']));
+    expect(first('listening'), name).toBeLessThan(first('thinking'));
+    expect(first('thinking'), name).toBeLessThan(first('talking'));
+    expect(seen.at(-1), name).toBe('idle');
+  }
+  // The same conversation is in the world's chat and the companion's.
+  await expect(world.getByRole('list', { name: 'Conversation' }).getByText('You said: What should I wear today?', { exact: true })).toBeVisible();
+});
+
+test('without Claude access, words said into the world’s microphone come back to the world’s message box', async () => {
+  test.setTimeout(240_000);
+  const { world } = await voiceOn({ claudeAccess: false });
+  await world.goto('app://orca/muse', { waitUntil: 'domcontentloaded' });
+  await world.getByRole('tab', { name: 'Chat' }).click();
+  await recordPhases(world);
+
+  await world.getByRole('button', { name: 'Talk to Muse' }).click();
+  await expect.poll(() => phasesOn(world), { timeout: 60_000 }).toBe('listening > hearing > transcribing > speaking > ready');
+  await expect(world.getByText('I’d love to chat, but I can’t reach Claude yet.')).toBeVisible();
+  await expect(world.getByLabel('Message Muse')).toHaveValue('What should I wear today?');
 });

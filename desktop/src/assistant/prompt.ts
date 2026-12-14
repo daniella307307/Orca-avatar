@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import personaSource from '../../assistant/persona.md?raw';
+import type { OrcaWindow } from '../../../src/platform/contract';
 import { localIso, localTimeZone, spokenTime } from './time';
 import { TOOL_DEFINITIONS } from './tools';
 
@@ -50,6 +51,7 @@ export interface Names {
 
 export interface TurnMode {
   readonly spoken: boolean;
+  readonly from: OrcaWindow;
 }
 
 /**
@@ -58,7 +60,7 @@ export interface TurnMode {
  * says so here and not in the persona: the persona is the frozen prefix, and a voice turn is
  * one message at a time. The mode (Coding, Studying...) joins it in Phase 7a.
  */
-export function contextNote(now: number, names: Names, { spoken }: TurnMode = { spoken: false }): string {
+export function contextNote(now: number, names: Names, { spoken }: Pick<TurnMode, 'spoken'> = { spoken: false }): string {
   return [
     `Local time: ${spokenTime(now)} (${localIso(now)}, ${localTimeZone()}).`,
     `Your name: ${names.twin}.`,

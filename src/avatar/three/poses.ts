@@ -236,6 +236,38 @@ export function computePose({ state, style, t, clock, reducedMotion }: PoseInput
         },
         expression: { ...NEUTRAL, smile: 0.35, browUp: 0.45, gazeX: 0.5, gazeY: 0.6 },
       };
+
+    case 'listening':
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          chest: [0.1 + 0.02 * wave(1.6), 0, base.joints.chest?.[2] ?? 0],
+          neck: [0.04, 0, 0],
+          head: [0.06, 0.04 * wave(0.5), 0.17],
+          ...both('shoulder', [-0.2, 0, 0.1]),
+          ...both('elbow', [-0.55, 0, -0.35]),
+        },
+        expression: { ...NEUTRAL, smile: 0.7, browUp: 0.3 },
+      };
+
+    case 'talking': {
+      const beat = wave(2.3);
+      return {
+        ...base,
+        joints: {
+          ...base.joints,
+          head: [0.04 + 0.05 * wave(2.9), 0.06 * wave(0.7), 0.06 * wave(0.9, 1)],
+          shoulderR: [-0.35 + 0.06 * beat, 0, -0.35],
+          elbowR: [-1.05 + 0.18 * beat, 0, 0.3],
+          wristR: [0.15 * wave(2.3, 1), 0, 0.1],
+          shoulderL: [-0.12 + 0.04 * wave(1.9, 2), 0, 0.14],
+          elbowL: [-0.5 + 0.1 * wave(1.9, 2), 0, -0.2],
+        },
+        // The world window plays no audio, so this is her mouth there. The companion overrides it with her real voice.
+        expression: { ...NEUTRAL, smile: 0.75, browUp: 0.15, mouthOpen: reducedMotion ? 0.1 : 0.12 + 0.2 * Math.abs(Math.sin(clock * 7.3)) * Math.abs(Math.sin(clock * 2.1 + 1)) },
+      };
+    }
   }
 }
 

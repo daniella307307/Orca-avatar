@@ -57,7 +57,7 @@ async function main(): Promise<number> {
 
   console.log(`Model ${model}, persona v${PERSONA.version}.`);
   for (const text of TURNS) {
-    engine.send(text);
+    engine.send(text, { spoken: false, from: 'companion' });
     await engine.idle();
     const last = settled.at(-1);
     const reply = last?.view?.entries.at(-1);

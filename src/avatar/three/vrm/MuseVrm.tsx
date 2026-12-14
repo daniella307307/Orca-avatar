@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { OUTFIT_COLORS, type AvatarLook } from '../../customization/catalog';
 import { CHARACTER } from '../../customization/character';
 import { useAvatarEngine } from '../../engine/controller';
+import { mouthSource } from '../../mouth';
 import { Accessories, GroundShadow, HeldProps } from '../accessories';
 import { usePropMaterials } from '../materials';
 import { liteSwap, reflectionLod } from '../reflectionLod';
-import { computePose, JOINTS, type Expression } from '../poses';
+import { computePose, JOINTS } from '../poses';
 import { showFrame } from '../../world/runway';
 import type { ShowSampler } from '../../world/runwayShow';
+import { BLANK_FACE, FACE, faceExpressionNames, nextFace, type FaceWeights } from './face';
 import { disposeVrm, loadVrm } from './loadVrm';
 import { BONES, boneRotation } from './retarget';
 import { applyTints } from './tint';
@@ -46,19 +48,6 @@ export interface MuseVrmProps {
 
 const ZERO = [0, 0, 0] as const;
 const target = new THREE.Quaternion();
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-
-/** Authored expression channels, as VRM preset weights. */
-function expressionWeights(e: Expression, blink: number) {
-  return {
-    relaxed: clamp01(e.smile * 0.45),
-    happy: clamp01((e.smile - 0.6) * 1.6),
-    surprised: clamp01(e.browUp * 0.45),
-    aa: clamp01(e.mouthOpen * 0.9),
-    blink,
-  };
-}
-type Weights = ReturnType<typeof expressionWeights>;
 
 function useVrm(url: string): VRM | null {
   const [vrm, setVrm] = useState<VRM | null>(null);
@@ -94,6 +83,7 @@ export const MuseVrm = memo(function MuseVrm({ look, outfit = DEFAULT_OUTFIT, re
   const vrm = useVrm(CHARACTER.modelUrl);
   const worn = useMemo(() => resolveWorn(devOutfitOverride() ?? outfit), [outfit]);
   const rig = useMemo(() => (vrm ? new WardrobeRig(vrm) : null), [vrm]);
+  const named = useMemo(() => faceExpressionNames(vrm?.expressionManager?.expressions.map((e) => e.expressionName) ?? []), [vrm]);
   useEffect(
     () => () => {
       rig?.dispose();
@@ -112,7 +102,7 @@ export const MuseVrm = memo(function MuseVrm({ look, outfit = DEFAULT_OUTFIT, re
   const tablet = useRef<THREE.Group>(null);
   const sparkle = useRef<THREE.Group>(null);
   const clip = useRef({ state: '', token: -1, start: 0, nextBlink: 2 });
-  const face = useRef<Weights>({ relaxed: 0, happy: 0, surprised: 0, aa: 0, blink: 0 });
+  const face = useRef<Readonly<FaceWeights>>(BLANK_FACE);
 
   useEffect(() => {
     if (!vrm || !rig) return;
@@ -171,11 +161,10 @@ export const MuseVrm = memo(function MuseVrm({ look, outfit = DEFAULT_OUTFIT, re
       blink = phase < 1 ? Math.sin(phase * Math.PI) : 0;
       if (phase >= 1) c.nextBlink = now + 2.5 + Math.random() * 3;
     }
-    const goal = expressionWeights(frame.expression, blink);
-    const weights = face.current;
-    for (const key of Object.keys(goal) as (keyof Weights)[]) {
-      weights[key] = key === 'blink' ? goal.blink : weights[key] + (goal[key] - weights[key]) * k;
-      vrm.expressionManager?.setValue(key, weights[key]);
+    face.current = nextFace(face.current, { expression: frame.expression, blink, voice: mouthSource(), dt, ease: k, reducedMotion });
+    for (const key of FACE) {
+      const name = named[key];
+      if (name) vrm.expressionManager?.setValue(name, face.current[key]);
     }
     if (vrm.lookAt) {
       vrm.lookAt.yaw = frame.expression.gazeX * 18;

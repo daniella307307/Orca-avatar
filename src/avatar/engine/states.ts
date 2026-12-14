@@ -8,6 +8,8 @@ export const AVATAR_STATES = [
   'celebrating',
   'notification',
   'thinking',
+  'listening',
+  'talking',
 ] as const;
 
 export type AvatarState = (typeof AVATAR_STATES)[number];
@@ -18,12 +20,11 @@ export type OneShotState = Extract<AvatarState, 'greeting' | 'exploring' | 'inte
 /** States that last as long as the underlying activity does. */
 export type SustainedState = Extract<AvatarState, 'working' | 'reading' | 'thinking'>;
 
+/** What a conversation with her looks like right now. Voice and chat drive it, not activity events. */
+export type ConversationMode = Extract<AvatarState, 'listening' | 'thinking' | 'talking'>;
+
 /** Higher wins. A one-shot interrupts only a strictly lower one-shot. */
-export const PRIORITY: Readonly<Record<AvatarState, number>> = {
-  idle: 0,
-  working: 1,
-  reading: 1,
-  thinking: 2,
+export const PRIORITY: Readonly<Record<OneShotState, number>> = {
   exploring: 2,
   greeting: 3,
   interacting: 3,
@@ -47,6 +48,13 @@ export const SUSTAIN_TIMEOUT_MS: Readonly<Record<SustainedState, number>> = {
   thinking: 60_000,
 };
 
+/** A reply or a tool-heavy turn can run long, so these outlast the request timeout. They only guard against a lost end signal. */
+export const CONVERSATION_TIMEOUT_MS: Readonly<Record<ConversationMode, number>> = {
+  listening: 2 * 60_000,
+  thinking: 10 * 60_000,
+  talking: 10 * 60_000,
+};
+
 export const STATE_LABELS: Readonly<Record<AvatarState, string>> = {
   idle: 'Relaxing',
   greeting: 'Saying hello',
@@ -57,4 +65,6 @@ export const STATE_LABELS: Readonly<Record<AvatarState, string>> = {
   celebrating: 'Celebrating',
   notification: 'Heads up',
   thinking: 'Waiting on ORCA',
+  listening: 'Listening',
+  talking: 'Talking',
 };

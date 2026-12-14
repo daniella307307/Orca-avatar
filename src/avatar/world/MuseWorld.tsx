@@ -4,9 +4,11 @@ import { useMusePreferences } from '../customization/preferences';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { MuseSurface } from '../MuseSurface';
+import { platform } from '../../platform';
 import { hasWebGL, usePrefersReducedMotion } from '../three/capabilities';
 import { MuseView } from '../three/Stage';
 import { ActivityPanel } from './ActivityPanel';
+import { ChatTab } from './ChatTab';
 import { CameraDirector } from './CameraDirector';
 import { useCameraDirector } from './camera';
 import { useCompare } from './compare';
@@ -20,12 +22,13 @@ import { ENVIRONMENT_SCENES } from './environments';
 import { WorldScene } from './WorldScene';
 import { createShowSampler, useRunwayShow } from './runwayShow';
 
-type Tab = 'wardrobe' | 'activity' | 'milestones';
+type Tab = 'wardrobe' | 'activity' | 'milestones' | 'chat';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'wardrobe', label: 'Wardrobe' },
   { id: 'activity', label: 'Activity' },
   { id: 'milestones', label: 'Milestones' },
 ];
+const CHAT_TAB: { id: Tab; label: string } = { id: 'chat', label: 'Chat' };
 
 /** The dedicated Muse environment. Lazy-loaded as its own route chunk. */
 export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: ModuleNames; twinName?: string }) {
@@ -34,6 +37,8 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
   const state = useAvatarEngine((e) => e.state);
   const reducedMotion = usePrefersReducedMotion();
   const nudge = useCameraDirector((c) => c.nudge);
+  const desktop = platform.kind === 'desktop' ? platform.desktop : null;
+  const tabs = desktop ? [...TABS, CHAT_TAB] : TABS;
   const webgl = hasWebGL();
   const showPhase = useRunwayShow((r) => r.phase);
   const compare = useCompare((c) => c.sides);
@@ -77,7 +82,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
         {webgl && !compare && <CameraBar showsRunway={environment === 'pastel-atelier'} />}
         <LookCue />
         {!compare && (
-          <div className={s.stageHud} role="status">
+          <div className={s.stageHud} role="status" data-state={state}>
             <span aria-hidden>✦</span> {STATE_LABELS[state]}
           </div>
         )}
@@ -97,7 +102,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
 
         <div className={s.panel}>
           <div className={s.tabs} role="tablist">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button key={t.id} role="tab" className={s.tab} aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
                 {t.label}
               </button>
@@ -107,6 +112,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
             {tab === 'wardrobe' && <WardrobePanel />}
             {tab === 'activity' && <ActivityPanel modules={modules} />}
             {tab === 'milestones' && <MilestonesPanel />}
+            {tab === 'chat' && desktop && <ChatTab desktop={desktop} twinName={twinName} />}
           </div>
         </div>
       </aside>

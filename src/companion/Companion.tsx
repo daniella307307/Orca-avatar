@@ -74,7 +74,7 @@ function ExpandedCompanion({ desktop, twinName, state, onCollapse, onSetUpVoice 
           </svg>
         </button>
       </header>
-      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} voice={{ link: desktop.voice, openSetup: onSetUpVoice }} />
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="companion" voice={{ link: desktop.voice, openSetup: onSetUpVoice }} />
       <MuseCanvasHost />
     </main>
   );

@@ -15,7 +15,7 @@
             │ notification · celebrating            │                        │
             └────────────────────────────────────────┘                        ▼
                          ▲ higher priority interrupts              sustained fallback:
-                         │ lower/equal → queue (keep best)         thinking > working = reading > idle
+                         │ lower/equal → queue (keep best)         conversation > idle while away > thinking > working > reading > idle
 ```
 
 - **Priorities** live in `states.ts`. A one-shot interrupts only a strictly lower one-shot.
@@ -49,7 +49,7 @@
 
 - The model downloads once. Each view parses its own instance, because a scene object can have only one parent, and disposes it on unmount.
 - Poses (`poses.ts`) are pure functions from `(state, stance, time)` to 17 joint rotations, an expression, a prop and a sparkle flag. They are authored with arms hanging down. `retarget.ts` maps them onto the VRM's T-pose humanoid rig, and a test checks that every arm segment keeps its authored direction. She eases toward each target frame, which crossfades every transition.
-- Expressions map to VRM presets (`relaxed`, `happy`, `surprised`, `aa`, `blink`), and gaze drives the VRM look-at. Spring bones move her hair.
+- Expressions use VRM 1.0 preset names (`relaxed`, `happy`, `surprised`, the five vowels, `blink`). When a model loads, each is matched to the model's own expression ignoring case, because a VRM 0.x model has no `surprised` preset and names its own. Gaze drives the VRM look-at. Spring bones move her hair.
 - `tint.ts` recolours skin, hair and the stand-in's built-in dress and shoes by VRoid material names, relative to each texture's average colour, so shading and detail survive. It always starts from the original colours.
 - Held props are mounted on bones (`accessories.tsx`).
 

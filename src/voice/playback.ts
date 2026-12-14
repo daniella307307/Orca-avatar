@@ -33,7 +33,10 @@ export function createPlayback({ createContext = () => new AudioContext(), playe
     if (!audio) {
       const context = createContext();
       const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
+      // A window long enough to hold a few cycles of a low voice, so the loudness is steady from frame to frame.
+      analyser.fftSize = 1024;
+      // The lip sync eases the vowel itself. The default 0.8 on top held a vowel's spectrum for about a syllable after its sound.
+      analyser.smoothingTimeConstant = 0;
       analyser.connect(context.destination);
       audio = { context, analyser };
     }

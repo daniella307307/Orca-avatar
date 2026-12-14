@@ -139,6 +139,14 @@ export type ChatProblem =
   | 'stopped'
   | 'failed';
 
+export type OrcaWindow = 'companion' | 'world';
+
+/** Their message, given back to the window it came from. A message said aloud comes from the window whose microphone started the listening. */
+export interface ReturnedMessage {
+  readonly text: string;
+  readonly to: OrcaWindow;
+}
+
 /** What main tells every window while a turn runs. */
 export type ChatEventBody =
   /** She started on a turn: `entry` is the person's message. */
@@ -150,9 +158,9 @@ export type ChatEventBody =
   /**
    * The turn is over. `view` is what is stored now, or null when main could not read it: the page then keeps the
    * conversation it shows. `returned` is the person's message when the conversation does not show it (the turn
-   * failed before she said anything, or could not be read), so the page can put it back in the input.
+   * failed before she said anything, or could not be read), so the window it is for can put it back in the input.
    */
-  | { readonly type: 'settled'; readonly view: ChatView | null; readonly problem: ChatProblem | null; readonly returned: string | null }
+  | { readonly type: 'settled'; readonly view: ChatView | null; readonly problem: ChatProblem | null; readonly returned: ReturnedMessage | null }
   /** New chat, delete all, or a model change replaced the conversation shown. */
   | { readonly type: 'reset'; readonly view: ChatView };
 
@@ -244,6 +252,8 @@ export interface VoiceStatus {
   readonly models: readonly VoiceModel[];
   /** Speaking speed, as a multiple of her normal pace. */
   readonly rate: number;
+  /** Her voice is playing a reply. It holds between sentences and drops when she is done, so windows can show her talking. */
+  readonly saying: boolean;
 }
 
 /** The microphone sends this many 16 kHz samples at a time, which is what the voice-activity model takes. */

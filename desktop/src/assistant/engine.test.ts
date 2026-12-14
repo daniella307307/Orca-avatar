@@ -11,7 +11,7 @@ import { openDatabase, type Database } from '../state/db';
 import { createDreamsEditor } from './dreams';
 import { createEngine, IDLE_GAP_MS, MAX_ROUNDS, type ConversationEngine } from './engine';
 import type { ConversationTable } from './history';
-import { frozenPrefix, PERSONA, type Prefix } from './prompt';
+import { frozenPrefix, PERSONA, type Prefix, type TurnMode } from './prompt';
 import { ProviderError } from './provider';
 import { createScriptedProvider, text, thinking, toolUse, type Script, type ScriptedProvider, type ScriptedReply } from './scripted';
 import { localIso } from './time';
@@ -84,8 +84,10 @@ const lastRequest = () => requests().at(-1)!;
 const settled = () => events.filter((e): e is Extract<ChatEvent, { type: 'settled' }> => e.type === 'settled').at(-1)!;
 const shown = () => engine.view().entries.map((e) => [e.kind, e.text]);
 
+const TYPED: TurnMode = { spoken: false, from: 'companion' };
+
 async function say(words: string) {
-  expect(engine.send(words)).toEqual({ ok: true });
+  expect(engine.send(words, TYPED)).toEqual({ ok: true });
   await engine.idle();
   return settled();
 }
@@ -130,7 +132,7 @@ describe('a plain turn', () => {
 
   it('tells her in the context note, and only there, that a spoken turn will be read aloud', async () => {
     boot(steps(reply(thinking(0), text('Hello, Ada.')), reply(thinking(1), text('Typed back.'))));
-    expect(engine.send('Hello out loud', { spoken: true })).toEqual({ ok: true });
+    expect(engine.send('Hello out loud', { spoken: true, from: 'companion' })).toEqual({ ok: true });
     await engine.idle();
     now += 60_000;
     await say('Now typed');
@@ -145,10 +147,10 @@ describe('a plain turn', () => {
 
   it('refuses an empty message, one too long, and one while she is answering', async () => {
     boot(steps({ ...reply(text('One moment')), hang: true }));
-    expect(engine.send('   ')).toEqual({ ok: false, error: 'empty' });
-    expect(engine.send('x'.repeat(4001))).toEqual({ ok: false, error: 'too-long' });
-    expect(engine.send('first')).toEqual({ ok: true });
-    expect(engine.send('second')).toEqual({ ok: false, error: 'busy' });
+    expect(engine.send('   ', TYPED)).toEqual({ ok: false, error: 'empty' });
+    expect(engine.send('x'.repeat(4001), TYPED)).toEqual({ ok: false, error: 'too-long' });
+    expect(engine.send('first', TYPED)).toEqual({ ok: true });
+    expect(engine.send('second', TYPED)).toEqual({ ok: false, error: 'busy' });
     expect(engine.view().turn).not.toBeNull();
     engine.stop();
     await engine.idle();
@@ -157,8 +159,8 @@ describe('a plain turn', () => {
 
   it('without credentials, says so and touches nothing', async () => {
     boot(null);
-    expect(engine.send('Hello?')).toEqual({ ok: true });
-    expect(settled()).toMatchObject({ problem: 'no-credentials', returned: 'Hello?' });
+    expect(engine.send('Hello?', { spoken: false, from: 'world' })).toEqual({ ok: true });
+    expect(settled()).toMatchObject({ problem: 'no-credentials', returned: { text: 'Hello?', to: 'world' } });
     expect(db.conversations.latest()).toBeNull();
   });
 });
@@ -179,12 +181,12 @@ describe('a conversation that cannot be read', () => {
       return reply(thinking(i), text('Hi'));
     }, table);
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(engine.send('Hello')).toEqual({ ok: true });
+    expect(engine.send('Hello', TYPED)).toEqual({ ok: true });
     await engine.idle();
-    expect(settled()).toMatchObject({ view: null, problem: 'failed', returned: 'Hello' });
+    expect(settled()).toMatchObject({ view: null, problem: 'failed', returned: { text: 'Hello', to: 'companion' } });
     expect(logged).toHaveBeenCalledWith('[orca] the chat could not be read', expect.any(Error));
     broken = false;
-    expect(engine.send('Again')).toEqual({ ok: true });
+    expect(engine.send('Again', TYPED)).toEqual({ ok: true });
     await engine.idle();
     expect(settled()).toMatchObject({ problem: null, returned: null, view: { turn: null } });
   });
@@ -200,7 +202,7 @@ describe('a window opened mid-turn', () => {
       ),
     );
     await say('Hello');
-    engine.send('Remind me to stretch');
+    engine.send('Remind me to stretch', TYPED);
     await vi.waitUntil(() => events.some((e) => e.type === 'streaming' && e.text === 'Still talking'));
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
     expect(engine.view()).toEqual({
@@ -279,7 +281,7 @@ describe('turns that end early', () => {
   it('discards a refused reply and gives the message back', async () => {
     boot(steps({ content: [thinking(0), text('I can')], stopReason: 'refusal' }));
     const done = await say('Something she refuses');
-    expect(done).toMatchObject({ problem: 'refused', returned: 'Something she refuses', view: { entries: [] } });
+    expect(done).toMatchObject({ problem: 'refused', returned: { text: 'Something she refuses', to: 'companion' }, view: { entries: [] } });
     expect(db.conversations.messages(db.conversations.latest()!.id)).toEqual([]);
   });
 
@@ -306,7 +308,7 @@ describe('turns that end early', () => {
 
   it('never runs a tool call cut off by max_tokens', async () => {
     boot(steps({ content: [thinking(0), toolUse('toolu_1', 'add_reminder', { text: 'Str' })], stopReason: 'max_tokens' }));
-    expect(await say('Remind me to stretch')).toMatchObject({ problem: 'cut-short', returned: 'Remind me to stretch' });
+    expect(await say('Remind me to stretch')).toMatchObject({ problem: 'cut-short', returned: { text: 'Remind me to stretch', to: 'companion' } });
     expect(reminders.list()).toEqual([]);
   });
 
@@ -323,7 +325,7 @@ describe('turns that end early', () => {
 
   it('keeps what she had said when stopped, as text only', async () => {
     boot(steps({ ...reply(thinking(0), text('Here is the first part ')), hang: true }));
-    engine.send('Tell me everything');
+    engine.send('Tell me everything', TYPED);
     await vi.waitUntil(() => events.some((e) => e.type === 'streaming' && e.text === 'Here is the first part'));
     engine.stop();
     await engine.idle();
@@ -334,15 +336,26 @@ describe('turns that end early', () => {
 
   it('gives the message back when stopped before she said anything', async () => {
     boot(steps({ ...reply(thinking(0)), hang: true }));
-    engine.send('Hello');
+    engine.send('Hello', TYPED);
     engine.stop();
     await engine.idle();
-    expect(settled()).toMatchObject({ problem: 'stopped', returned: 'Hello', view: { entries: [] } });
+    expect(settled()).toMatchObject({ problem: 'stopped', returned: { text: 'Hello', to: 'companion' }, view: { entries: [] } });
   });
 
   it('reports a failed request as its problem', async () => {
     boot(steps(new ProviderError('offline', 'APIConnectionError')));
-    expect(await say('Are you there?')).toMatchObject({ problem: 'offline', returned: 'Are you there?' });
+    expect(await say('Are you there?')).toMatchObject({ problem: 'offline', returned: { text: 'Are you there?', to: 'companion' } });
+  });
+
+  it('gives a message back to the window it came from', async () => {
+    boot(() => new ProviderError('offline', 'APIConnectionError'));
+    const back = async (mode: TurnMode) => {
+      expect(engine.send('Are you there?', mode)).toEqual({ ok: true });
+      await engine.idle();
+      return settled().returned;
+    };
+    expect(await back({ spoken: false, from: 'world' })).toEqual({ text: 'Are you there?', to: 'world' });
+    expect(await back({ spoken: true, from: 'companion' })).toEqual({ text: 'Are you there?', to: 'companion' });
   });
 });
 
@@ -470,7 +483,7 @@ describe('deleting', () => {
   it('Delete all stops her and leaves nothing', async () => {
     boot(steps(reply(thinking(0), text('Hi')), { ...reply(thinking(1), text('Still talking ')), hang: true }));
     await say('Hello');
-    engine.send('Keep going');
+    engine.send('Keep going', TYPED);
     await vi.waitUntil(() => events.some((e) => e.type === 'streaming' && e.text === 'Still talking'));
     await engine.deleteAll();
     expect(events.at(-1)).toMatchObject({ type: 'reset', view: { entries: [], turn: null } });

@@ -62,6 +62,10 @@
 }
 .tab:hover { color: var(--text); }
 .tab[aria-selected='true'] { background: var(--accent-strong); color: var(--on-accent); }
+.chatTab {
+  height: min(540px, 60vh); margin: -4px; padding: 10px 0 8px; border-radius: var(--radius-lg); overflow: hidden;
+  background: var(--muse-glass); border: 1px solid var(--muse-line);
+}
 .tab:focus-visible, .chip:focus-visible, .swatch:focus-visible, .linkBtn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .section { margin-bottom: 14px; }

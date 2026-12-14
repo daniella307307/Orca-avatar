@@ -4,7 +4,7 @@ import type { Capture } from './capture';
 import type { Playback } from './playback';
 import { startVoiceSession } from './session';
 
-const status = (phase: VoicePhase): VoiceStatus => ({ enabled: phase !== 'off', phase, problem: null, models: [], rate: 1 });
+const status = (phase: VoicePhase): VoiceStatus => ({ enabled: phase !== 'off', phase, problem: null, models: [], rate: 1, saying: false });
 const speech = (utterance: number): VoiceSpeech => ({ utterance, samples: new Float32Array(4), sampleRate: 24_000, last: false });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 

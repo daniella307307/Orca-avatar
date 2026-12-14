@@ -70,6 +70,22 @@ describe('main’s side of the shared values', () => {
   });
 });
 
+describe('chat, as the pages may reach it', () => {
+  it('tells main which window a message was typed in, so a message she cannot keep goes back to that window', async () => {
+    const her = { id: 1 };
+    const world = { id: 2 };
+    const sent: unknown[] = [];
+    const assistant = { send: (text: unknown, mode: unknown) => (sent.push([text, mode]), { ok: true }) } as unknown as IpcDeps['assistant'];
+    register({}, { assistant, companion: { owns: (s: unknown) => s === her } as unknown as IpcDeps['companion'] });
+    await invokeFrom('orca:chat-send', her, 'app://orca/', 'Hi');
+    await invokeFrom('orca:chat-send', world, 'app://orca/', 'Hello');
+    expect(sent).toEqual([
+      ['Hi', { spoken: false, from: 'companion' }],
+      ['Hello', { spoken: false, from: 'world' }],
+    ]);
+  });
+});
+
 describe('voice, as the pages may reach it', () => {
   const her = { id: 1 };
   const world = { id: 2 };
@@ -80,7 +96,7 @@ describe('voice, as the pages may reach it', () => {
     setRate: (rate: unknown) => void calls.push(`rate ${String(rate)}`),
     download: async () => void calls.push('download'),
     cancelDownload: () => void calls.push('cancel download'),
-    listen: () => void calls.push('listen'),
+    listen: (from: unknown) => void calls.push(`listen from ${String(from)}`),
     finish: () => void calls.push('finish'),
     cancel: () => void calls.push('cancel'),
     microphoneFailed: () => void calls.push('microphone failed'),
@@ -88,7 +104,7 @@ describe('voice, as the pages may reach it', () => {
     played: (u: unknown) => void calls.push(`played ${String(u)}`),
   } as unknown as IpcDeps['voice'];
   const opened: string[] = [];
-  const companion = { owns: (s: unknown) => s === her, setExpanded: () => undefined } as unknown as IpcDeps['companion'];
+  const companion = { owns: (s: unknown) => s === her, setExpanded: () => undefined, setShown: (shown: boolean) => void calls.push(`companion ${shown ? 'shown' : 'hidden'}`) } as unknown as IpcDeps['companion'];
   const APP = 'app://orca/';
 
   afterEach(() => {
@@ -97,14 +113,26 @@ describe('voice, as the pages may reach it', () => {
   });
   const setup = () => register({}, { voice, companion, openWorld: (route) => void opened.push(route) });
 
-  it('lets the companion drive the microphone and nothing else', async () => {
+  it('lets any page of ours start, finish and cancel listening, tells voice whose microphone it was, and shows her first when it is not hers', async () => {
     setup();
-    for (const [channel, call] of [['orca:voice-listen', 'listen'], ['orca:voice-finish', 'finish'], ['orca:voice-cancel', 'cancel'], ['orca:voice-microphone-failed', 'microphone failed']] as const) {
-      await invokeFrom(channel, world, APP);
-      expect(calls, `${channel} from the world`).toEqual([]);
-      await invokeFrom(channel, her, APP);
-      expect(calls.splice(0), `${channel} from her`).toEqual([call]);
+    await invokeFrom('orca:voice-listen', her, APP);
+    expect(calls.splice(0), 'listen from her').toEqual(['listen from companion']);
+    await invokeFrom('orca:voice-listen', world, APP);
+    expect(calls.splice(0), 'listen from the world').toEqual(['companion shown', 'listen from world']);
+    for (const [channel, call] of [['orca:voice-finish', 'finish'], ['orca:voice-cancel', 'cancel']] as const) {
+      for (const page of [her, world]) {
+        await invokeFrom(channel, page, APP);
+        expect(calls.splice(0), `${channel} from ${page === her ? 'her' : 'the world'}`).toEqual([call]);
+      }
     }
+  });
+
+  it('leaves microphone failures to her page, the only one that holds the microphone', async () => {
+    setup();
+    await invokeFrom('orca:voice-microphone-failed', world, APP);
+    expect(calls).toEqual([]);
+    await invokeFrom('orca:voice-microphone-failed', her, APP);
+    expect(calls).toEqual(['microphone failed']);
   });
 
   it('takes setup and settings from any page of ours: on or off, the download and the rate', async () => {

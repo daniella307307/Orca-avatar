@@ -1,5 +1,5 @@
 import { PROBLEM_LINES } from '../../../src/companion/chat/model';
-import { VOICE_RATE, type ChatProblem, type ChatSendError, type VoicePhase, type VoiceProblem } from '../../../src/platform/contract';
+import { VOICE_RATE, type ChatProblem, type ChatSendError, type OrcaWindow, type VoicePhase, type VoiceProblem } from '../../../src/platform/contract';
 import { advance, FRESH, nextRound, type Cursor } from './sentences';
 import { cleanTranscript } from './transcript';
 
@@ -11,6 +11,8 @@ export interface Reply {
   readonly cursor: Cursor;
   readonly text: string;
   readonly unplayed: readonly number[];
+  /** Her voice has begun. It stays up between sentences, so she does not flicker back to waiting. */
+  readonly saying: boolean;
 }
 
 interface Core {
@@ -21,14 +23,19 @@ interface Core {
   readonly nextUtterance: number;
 }
 
-export type Machine = (Core & { readonly phase: Exclude<VoicePhase, 'speaking'> }) | (Core & { readonly phase: 'speaking'; readonly reply: Reply });
+type Session = Core & { readonly phase: 'listening' | 'hearing' | 'transcribing'; readonly from: OrcaWindow };
+
+export type Machine = (Core & { readonly phase: Exclude<VoicePhase, 'speaking' | Session['phase']> }) | Session | (Core & { readonly phase: 'speaking'; readonly reply: Reply });
+
+/** Whether her voice is on its way out: from the first sentence sent to the engine until the reply ends. */
+export const isSaying = (m: Machine): boolean => m.phase === 'speaking' && m.reply.saying;
 
 export const initialMachine = (rate: number, modelsReady: boolean): Machine => ({ phase: 'off', problem: null, rate, modelsReady, chatBusy: false, nextUtterance: 0 });
 
 export type Event =
   | { readonly type: 'enable' }
   | { readonly type: 'disable' }
-  | { readonly type: 'listen' }
+  | { readonly type: 'listen'; readonly from: OrcaWindow }
   | { readonly type: 'finish' }
   | { readonly type: 'cancel' }
   | { readonly type: 'rate'; readonly rate: number }
@@ -64,7 +71,7 @@ export type Effect =
   | { readonly type: 'engine-silence' }
   | { readonly type: 'engine-speak'; readonly utterance: number; readonly text: string; readonly speed: number }
   | { readonly type: 'close-utterance'; readonly utterance: number }
-  | { readonly type: 'chat-send'; readonly text: string }
+  | { readonly type: 'chat-send'; readonly text: string; readonly from: OrcaWindow }
   | { readonly type: 'chat-stop' }
   /** Starts a timer, replacing one of the same name; `ms: null` cancels it. */
   | { readonly type: 'timer'; readonly name: 'listen' | 'notice'; readonly ms: number | null };
@@ -76,7 +83,7 @@ export interface Step {
 
 const core = (m: Machine): Core => ({ problem: m.problem, rate: m.rate, modelsReady: m.modelsReady, chatBusy: m.chatBusy, nextUtterance: m.nextUtterance });
 
-const to = (m: Machine, phase: Exclude<VoicePhase, 'speaking'>, problem: VoiceProblem | null = m.problem): Machine => ({ ...core(m), phase, problem });
+const to = (m: Machine, phase: Exclude<VoicePhase, 'speaking' | Session['phase']>, problem: VoiceProblem | null = m.problem): Machine => ({ ...core(m), phase, problem });
 
 const PASSING: ReadonlySet<VoiceProblem | null> = new Set(['not-heard', 'busy', 'engine', 'too-long']);
 const clearsItself = (problem: VoiceProblem | null): boolean => PASSING.has(problem);
@@ -101,15 +108,15 @@ const silence = (m: Machine): readonly Effect[] => (m.phase === 'speaking' ? [{ 
 
 const hush = (m: Machine): readonly Effect[] => [...silence(m), ...(m.phase === 'speaking' && m.reply.turn === 'running' ? [{ type: 'chat-stop' as const }] : [])];
 
-const listening = (m: Machine): Step => ({
-  machine: to(m, 'listening', null),
+const listening = (m: Machine, from: OrcaWindow): Step => ({
+  machine: { ...core(m), phase: 'listening', problem: null, from },
   effects: [...hush(m), ...(m.chatBusy && m.phase !== 'speaking' ? [{ type: 'chat-stop' as const }] : []), { type: 'engine-listen' }, { type: 'timer', name: 'listen', ms: LISTEN_TIMEOUT_MS }],
 });
 
 function speak(m: Machine & { readonly phase: 'speaking' }, sentences: readonly string[], reply: Reply): Step {
   const effects: Effect[] = sentences.map((text, i) => ({ type: 'engine-speak', utterance: m.nextUtterance + i, text, speed: m.rate }));
   const unplayed = [...reply.unplayed, ...effects.map((e) => (e.type === 'engine-speak' ? e.utterance : -1))];
-  return { machine: { ...m, nextUtterance: m.nextUtterance + sentences.length, reply: { ...reply, unplayed } }, effects };
+  return { machine: { ...m, nextUtterance: m.nextUtterance + sentences.length, reply: { ...reply, unplayed, saying: reply.saying || sentences.length > 0 } }, effects };
 }
 
 function finished(step: Step): Step {
@@ -117,10 +124,10 @@ function finished(step: Step): Step {
   return m.phase === 'speaking' && m.reply.turn === 'settled' && m.reply.unplayed.length === 0 ? { machine: to(m, 'ready'), effects: step.effects } : step;
 }
 
-function sendTranscript(m: Machine, raw: string): Step {
+function sendTranscript(m: Session, raw: string): Step {
   const text = cleanTranscript(raw);
   if (text === null) return ready(m, 'not-heard');
-  return { machine: { ...core(m), problem: null, phase: 'speaking', reply: { turn: 'running', cursor: FRESH, text: '', unplayed: [] } }, effects: [{ type: 'chat-send', text }] };
+  return { machine: { ...core(m), problem: null, phase: 'speaking', reply: { turn: 'running', cursor: FRESH, text: '', unplayed: [], saying: false } }, effects: [{ type: 'chat-send', text, from: m.from }] };
 }
 
 const TURN_EVENTS: ReadonlySet<Event['type']> = new Set(['chat-streaming', 'chat-action', 'chat-settled']);
@@ -155,7 +162,7 @@ const speaking = (m: Machine, e: Event): Step | undefined => {
     case 'sent':
       return e.result === 'ok' ? undefined : ready(m, REFUSED[e.result]);
     case 'listen':
-      return listening(m);
+      return listening(m, e.from);
     case 'cancel':
       return ready(m, null, hush(m));
     default:
@@ -179,18 +186,19 @@ const TABLE: Readonly<Record<VoicePhase, (m: Machine, e: Event) => Step | undefi
     }
   },
 
-  ready: (m, e) => (e.type === 'listen' ? listening(m) : undefined),
+  ready: (m, e) => (e.type === 'listen' ? listening(m, e.from) : undefined),
 
   listening: (m, e) => {
+    if (m.phase !== 'listening') return undefined;
     switch (e.type) {
       case 'speech-start':
-        return { machine: to(m, 'hearing'), effects: [{ type: 'timer', name: 'listen', ms: null }] };
+        return { machine: { ...m, phase: 'hearing' }, effects: [{ type: 'timer', name: 'listen', ms: null }] };
       case 'heard-nothing':
         return ready(m, 'not-heard', [{ type: 'engine-abort' }]);
       case 'transcript':
         return sendTranscript(m, e.text);
       case 'finish':
-        return { machine: to(m, 'transcribing'), effects: [{ type: 'timer', name: 'listen', ms: null }, { type: 'engine-finish' }] };
+        return { machine: { ...m, phase: 'transcribing' }, effects: [{ type: 'timer', name: 'listen', ms: null }, { type: 'engine-finish' }] };
       case 'cancel':
       case 'companion-away':
         return ready(m, null, [{ type: 'timer', name: 'listen', ms: null }, { type: 'engine-abort' }]);
@@ -202,13 +210,14 @@ const TABLE: Readonly<Record<VoicePhase, (m: Machine, e: Event) => Step | undefi
   },
 
   hearing: (m, e) => {
+    if (m.phase !== 'hearing') return undefined;
     switch (e.type) {
       case 'speech-end':
-        return { machine: to(m, 'transcribing'), effects: [] };
+        return { machine: { ...m, phase: 'transcribing' }, effects: [] };
       case 'transcript':
         return sendTranscript(m, e.text);
       case 'finish':
-        return { machine: to(m, 'transcribing'), effects: [{ type: 'engine-finish' }] };
+        return { machine: { ...m, phase: 'transcribing' }, effects: [{ type: 'engine-finish' }] };
       case 'cancel':
       case 'companion-away':
         return ready(m, null, [{ type: 'engine-abort' }]);
@@ -220,6 +229,7 @@ const TABLE: Readonly<Record<VoicePhase, (m: Machine, e: Event) => Step | undefi
   },
 
   transcribing: (m, e) => {
+    if (m.phase !== 'transcribing') return undefined;
     switch (e.type) {
       case 'transcript':
         return sendTranscript(m, e.text);

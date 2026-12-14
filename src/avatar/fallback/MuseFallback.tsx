@@ -1,3 +1,4 @@
+import { usePrefersReducedMotion } from '../three/capabilities';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { useMusePreferences } from '../customization/preferences';
@@ -9,6 +10,7 @@ export function MuseFallback({ framing }: { framing: 'portrait' | 'full' | 'worl
   const state = useAvatarEngine((s) => s.state);
   const { hairColor, skinTone } = useMusePreferences((s) => s.look);
   const outfitColor = outfitAccent(useCloset((s) => s.current));
+  const reducedMotion = usePrefersReducedMotion();
   const full = framing !== 'portrait';
   return (
     <figure style={{ margin: 0, width: '100%', height: '100%', display: 'grid', placeItems: 'center' }} aria-label={`Muse is ${STATE_LABELS[state].toLowerCase()}`}>
@@ -25,7 +27,19 @@ export function MuseFallback({ framing }: { framing: 'portrait' | 'full' | 'worl
           <ellipse cx="60" cy="52" rx="20" ry="24" fill={skinTone} />
           <ellipse cx="52" cy="52" rx="3.4" ry="2.6" fill="#2a0d29" />
           <ellipse cx="68" cy="52" rx="3.4" ry="2.6" fill="#2a0d29" />
+          {state === 'talking' ? (
+          <ellipse cx="60" cy="65" rx="4.5" ry="2" fill="#8c1f4b">
+            {!reducedMotion && <animate attributeName="ry" values="1.2;3.8;2;4.2;1.2" dur="0.8s" repeatCount="indefinite" />}
+          </ellipse>
+        ) : (
           <path d="M54 64 Q60 69 66 64" stroke="#8c1f4b" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        )}
+        {state === 'listening' && (
+          <>
+            <path d="M47 44 Q52 41 57 44" stroke="#2a0d29" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+            <path d="M63 44 Q68 41 73 44" stroke="#2a0d29" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+          </>
+        )}
           <path d="M38 40 C44 24 76 24 82 40 C74 32 46 32 38 40 Z" fill={hairColor} />
           {full && (
             <>

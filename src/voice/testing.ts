@@ -20,7 +20,7 @@ export const THREE: readonly VoiceModel[] = [
   model({ id: 'kokoro-en', role: 'tts', name: 'Kokoro (English voice)', purpose: 'Her voice', bytes: 132_353_410, licence: 'Apache-2.0' }),
 ];
 
-export const status = (patch: Partial<VoiceStatus> = {}): VoiceStatus => ({ enabled: true, phase: 'ready', problem: null, models: THREE.map((m) => ({ ...m, state: 'ready', received: m.bytes })), rate: 1, ...patch });
+export const status = (patch: Partial<VoiceStatus> = {}): VoiceStatus => ({ enabled: true, phase: 'ready', problem: null, models: THREE.map((m) => ({ ...m, state: 'ready', received: m.bytes })), rate: 1, saying: false, ...patch });
 
 export function fakeVoice(initial: VoiceStatus = status()) {
   let current = initial;

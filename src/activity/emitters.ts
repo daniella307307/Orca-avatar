@@ -2,8 +2,11 @@ import type { ActivityBus } from './bus';
 
 const EDITABLE = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 
+/** Talking with her is not activity, so a field marked with this attribute (her chat input) is not read as editing. */
+const NOT_ACTIVITY = 'data-not-activity';
+
 function isEditable(target: EventTarget | null): boolean {
-  return target instanceof Element && target.matches(EDITABLE);
+  return target instanceof Element && target.matches(EDITABLE) && !target.closest(`[${NOT_ACTIVITY}]`);
 }
 
 export interface DomEmitterOptions {

@@ -67,7 +67,7 @@ export interface AssistantDeps {
  */
 export interface Assistant {
   readonly engine: ConversationEngine;
-  send(raw: unknown, mode?: TurnMode): ChatSendResult;
+  send(raw: unknown, mode: TurnMode): ChatSendResult;
   /** Finds credentials, prunes old conversations, and keeps pruning every hour. */
   start(): Promise<void>;
   /** Ends the hourly pruning, at quit. */

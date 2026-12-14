@@ -1,10 +1,12 @@
 import type { ActivityRecord } from '../../activity/events';
 import { intentFor } from './mapping';
 import {
+  CONVERSATION_TIMEOUT_MS,
   ONE_SHOT_MS,
   PRIORITY,
   SUSTAIN_TIMEOUT_MS,
   type AvatarState,
+  type ConversationMode,
   type OneShotState,
   type SustainedState,
 } from './states';
@@ -33,12 +35,15 @@ export interface MachineState {
   readonly seq: number;
   /** The user is away. Sustained activity is kept, but shown as idle until they return. */
   readonly resting: boolean;
+  /** How she is taking part in a conversation. Not activity: it is never recorded or relayed. */
+  readonly conversation: { readonly mode: ConversationMode; readonly since: number } | null;
   /** Performance that ended during the last step, for completion callbacks. */
   readonly ended: EndedPerformance | null;
 }
 
 export type MachineInput =
   | { type: 'activity'; record: ActivityRecord }
+  | { type: 'conversation'; mode: ConversationMode | null; at: number }
   | { type: 'finished'; token: number; at: number }
   | { type: 'tick'; at: number };
 
@@ -52,11 +57,14 @@ export const initialMachine: MachineState = {
   recent: {},
   seq: 0,
   resting: false,
+  conversation: null,
   ended: null,
 };
 
 export function currentState(m: MachineState): AvatarState {
   if (m.performing) return m.performing.state;
+  // Talking with her means you are here, so it beats resting.
+  if (m.conversation) return m.conversation.mode;
   if (m.resting) return 'idle';
   if (Object.keys(m.pendingRequests).length > 0) return 'thinking';
   if (m.sustained.working !== undefined) return 'working';
@@ -98,8 +106,9 @@ function expire(m: MachineState, at: number): MachineState {
   const sustained = keepFresh(m.sustained as Record<string, number>, (s, since) => at - since < SUSTAIN_TIMEOUT_MS[s as SustainedState]);
   const pendingRequests = keepFresh(m.pendingRequests, (_, since) => at - since < SUSTAIN_TIMEOUT_MS.thinking);
   const recent = keepFresh(m.recent, (_, t) => at - t < DEDUPE_WINDOW_MS);
-  if (sustained === m.sustained && pendingRequests === m.pendingRequests && recent === m.recent) return m;
-  return { ...m, sustained, pendingRequests, recent };
+  const conversation = m.conversation && at - m.conversation.since >= CONVERSATION_TIMEOUT_MS[m.conversation.mode] ? null : m.conversation;
+  if (sustained === m.sustained && pendingRequests === m.pendingRequests && recent === m.recent && conversation === m.conversation) return m;
+  return { ...m, sustained, pendingRequests, recent, conversation };
 }
 
 /** Pure transition function. Every avatar behaviour is decided here. */
@@ -108,6 +117,11 @@ export function step(prev: MachineState, input: MachineInput): MachineState {
 
   if (input.type === 'finished') {
     return m.performing?.token === input.token ? finish(m, input.at) : m;
+  }
+
+  if (input.type === 'conversation') {
+    if (input.mode === null) return m.conversation === null ? m : { ...m, conversation: null };
+    return m.conversation?.mode === input.mode ? m : { ...m, conversation: { mode: input.mode, since: input.at } };
   }
 
   if (input.type === 'tick') {

@@ -1,9 +1,26 @@
 import { activityBus } from '../activity/bus';
 import { installDomEmitters } from '../activity/emitters';
 import { engineFeed, joinActivityStream } from '../activity/relay';
-import { connectAvatarEngine } from '../avatar/engine/controller';
+import { connectAvatarEngine, setConversationMode } from '../avatar/engine/controller';
+import { conversationMode, type ConversationInput } from '../avatar/engine/conversation';
 import { onceRendered } from '../avatar/rendered';
+import { followChat } from '../companion/chat/followChat';
 import type { DesktopCapabilities } from '../platform';
+import { followVoice } from '../voice/followVoice';
+
+/**
+ * She listens, thinks and talks in every window, from what main already tells all of them: voice and chat.
+ * It goes to this window's engine only, so none of it is activity.
+ */
+function followConversation(desktop: DesktopCapabilities): void {
+  let input: ConversationInput = { voice: null, turnRunning: false };
+  const show = (next: ConversationInput) => {
+    input = next;
+    setConversationMode(conversationMode(input));
+  };
+  followVoice(desktop.voice, (voice) => show({ ...input, voice }));
+  followChat(desktop.chat, (chat) => show({ ...input, turnRunning: chat.turn !== null }));
+}
 
 /**
  * Starts this desktop window's part of the shared session: its avatar engine on
@@ -13,6 +30,7 @@ import type { DesktopCapabilities } from '../platform';
 export function joinDesktopSession(desktop: DesktopCapabilities): void {
   connectAvatarEngine(engineFeed(activityBus));
   joinActivityStream(activityBus, desktop.activity);
+  followConversation(desktop);
   // "Coming back" is judged across windows by main, so a window never decides it alone.
   installDomEmitters(activityBus, { resumeAfterMs: Number.POSITIVE_INFINITY });
   // A notice main raised while no window was on screen (a reminder that fired with every window closed or hidden):

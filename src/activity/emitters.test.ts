@@ -25,6 +25,16 @@ describe('DOM emitters', () => {
     stop();
   });
 
+  it('does not read typing to her as editing', () => {
+    const { bus, events } = recorder();
+    const stop = installDomEmitters(bus);
+    document.body.innerHTML = '<textarea id="chat" data-not-activity></textarea>';
+    document.getElementById('chat')!.focus();
+    (document.activeElement as HTMLElement).blur();
+    expect(events).toEqual([]);
+    stop();
+  });
+
   it('goes idle after inactivity, reporting when input stopped, and wakes on input', () => {
     const { bus, events } = recorder();
     const stop = installDomEmitters(bus, { idleAfterMs: 1000 });

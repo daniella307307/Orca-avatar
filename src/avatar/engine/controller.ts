@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ActivityBus } from '../../activity/bus';
 import { currentState, initialMachine, step, type EndedPerformance, type MachineInput, type MachineState } from './machine';
-import type { AvatarState } from './states';
+import type { AvatarState, ConversationMode } from './states';
 
 export interface AvatarSnapshot {
   readonly state: AvatarState;
@@ -38,6 +38,9 @@ export function dispatchAvatar(input: MachineInput): void {
   useAvatarEngine.setState(snapshot(machine, prev, at), true);
   if (machine.ended) completionListeners.forEach((l) => l(machine.ended!));
 }
+
+/** How voice and chat put her into a conversation. Not activity: it never reaches the bus, main or history. */
+export const setConversationMode = (mode: ConversationMode | null) => dispatchAvatar({ type: 'conversation', mode, at: Date.now() });
 
 /** Renderers with real clips call this when a clip ends, instead of waiting for the timer. */
 export const reportClipFinished = (token: number) => dispatchAvatar({ type: 'finished', token, at: Date.now() });

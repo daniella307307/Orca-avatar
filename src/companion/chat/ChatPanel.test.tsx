@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot } from '../../platform/contract';
 import { fakeVoice, status as voiceStatus } from '../../voice/testing';
 import { ChatPanel } from './ChatPanel';
@@ -10,7 +10,7 @@ const stored = (entries: ChatEntry[] = []): ChatSnapshot => ({ entries, turn: nu
 /** Main's side of the chat. `view` may be held back, to deliver events before it. */
 function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
   const calls: string[] = [];
-  let listener: ((event: ChatEvent) => void) | null = null;
+  const listeners = new Set<(event: ChatEvent) => void>();
   let seq = view instanceof Promise ? 0 : view.seq;
   const chat: ChatLink = {
     view: () => Promise.resolve(view),
@@ -22,12 +22,12 @@ function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
     newChat: async () => void calls.push('new'),
     deleteAll: async () => void calls.push('delete all'),
     onEvent: (l) => {
-      listener = l;
-      return () => (listener = null);
+      listeners.add(l);
+      return () => listeners.delete(l);
     },
   };
   /** An event as main sends it: numbered after the last one, unless the test numbers it. */
-  const emit = async (event: ChatEventBody, at = ++seq) => act(async () => listener?.({ ...event, seq: (seq = at) }));
+  const emit = async (event: ChatEventBody, at = ++seq) => act(async () => listeners.forEach((l) => l({ ...event, seq: (seq = at) })));
   return { chat, calls, emit };
 }
 
@@ -50,7 +50,7 @@ function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
 }
 
 const show = async (chat: ChatLink, assistant = fakeAssistant().assistant) => {
-  render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" />);
+  render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="companion" />);
   await act(async () => undefined);
 };
 const input = () => screen.getByLabelText('Message Muse') as HTMLTextAreaElement;
@@ -120,7 +120,7 @@ describe('the chat', () => {
     const { chat, emit } = fakeChat();
     await show(chat);
     await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Hello?' } });
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: 'Hello?' });
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: { text: 'Hello?', to: 'companion' } });
     expect(screen.getByText('I can’t reach Claude from here right now.')).toBeTruthy();
     expect(screen.getByText(/could not connect to Anthropic/)).toBeTruthy();
     expect(input().value).toBe('Hello?');
@@ -135,16 +135,31 @@ describe('the chat', () => {
       await act(async () => undefined);
       expect(input().value).toBe('');
       // What main answers with no Claude access: the message, not kept, goes back.
-      await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: 'Hi' });
+      await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
       expect([attempt, input().value]).toEqual([attempt, 'Hi']);
     }
     expect(calls).toEqual(['send Hi', 'send Hi']);
   });
 
+  it('gives a message back only to the window it was typed in', async () => {
+    const { chat, emit } = fakeChat();
+    const { assistant } = fakeAssistant();
+    const her = within(render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="companion" />).container);
+    const world = within(render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="world" />).container);
+    await act(async () => undefined);
+    const typed = (panel: typeof her) => panel.getByLabelText('Message Muse') as HTMLTextAreaElement;
+    fireEvent.change(typed(world), { target: { value: 'Hi from the world' } });
+    fireEvent.keyDown(typed(world), { key: 'Enter' });
+    await act(async () => undefined);
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi from the world', to: 'world' } });
+    expect(typed(world).value).toBe('Hi from the world');
+    expect(typed(her).value).toBe('');
+  });
+
   it('points to the settings when there is no Claude access', async () => {
     const { chat, emit } = fakeChat();
     await show(chat);
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: 'Hi' });
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open chat settings' }));
     await act(async () => undefined);
     expect(screen.getByRole('region', { name: 'Chat settings' })).toBeTruthy();
@@ -153,7 +168,7 @@ describe('the chat', () => {
   it('says a request refused as invalid will not go through by sending it again, and points to the settings', async () => {
     const { chat, emit } = fakeChat();
     await show(chat);
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'rejected', returned: 'Hi' });
+    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'rejected', returned: { text: 'Hi', to: 'companion' } });
     expect(screen.getByText(/sending it again will not help/)).toBeTruthy();
     expect(screen.queryByText(/Try sending it again/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
@@ -239,7 +254,7 @@ describe('voice in the chat', () => {
     const voice = fakeVoice(initial);
     const setup: string[] = [];
     const { chat } = fakeChat();
-    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" voice={{ link: voice.link, openSetup: () => void setup.push('setup') }} />);
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" voice={{ link: voice.link, openSetup: () => void setup.push('setup') }} />);
     await act(async () => undefined);
     return { ...voice, setup };
   };
@@ -256,7 +271,7 @@ describe('voice in the chat', () => {
     await showWithVoice(voiceStatus({ enabled: false, phase: 'off' }));
     expect(screen.queryByRole('button', { name: /Talk to Muse/ })).toBeNull();
     const { chat } = fakeChat();
-    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" />);
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" />);
     await act(async () => undefined);
     expect(screen.queryByRole('button', { name: /Talk to Muse/ })).toBeNull();
   });

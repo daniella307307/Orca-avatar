@@ -80,6 +80,10 @@ Voice is off until you turn it on. Open it from the tray (Voice…), from Chat s
 
 A microphone button appears beside the chat button, and beside Send in the chat. Press it (or focus it and press Space or Enter), say something, and pause: after a short silence she turns what you said into text, sends it to Claude as an ordinary chat message, and speaks the reply a sentence at a time. The message and her reply are in the chat like any other. Press the button while she is speaking and she stops, and so does the reply, and she listens. Pressing it while she listens sends what you have said so far. If she hears nothing for eight seconds she says so. To end without the microphone, use the button beside it. While she listens it is an ×, which cancels and sends nothing. While she speaks it is a square, which stops her and her reply. Escape in her window does the same, and so does Stop in the chat while she answers. If her window is hidden, closed or reloads, she stops listening or falls silent, and the reply finishes as text. The tray has Start listening, Stop listening and Stop talking too. A message you type is never read aloud, even one sent while she is still finishing a spoken reply.
 
+**She looks present.** In the desktop app her twin follows the conversation in every window. She leans in, tilts her head and looks at you while she listens, looks thoughtful while Claude works on a reply (typed or spoken), and gestures and nods while she speaks. In the companion her mouth follows the sound of her own voice. In the world window, which plays no audio, her mouth moves gently while she talks. None of this is activity: listening, thinking over a chat turn and talking are never recorded in the activity history or the timeline, and typing in her chat box no longer counts as editing.
+
+**Chat from the world, too.** The world page has a Chat tab beside Wardrobe, Activity and Milestones (desktop app only). It is the same conversation as the companion's: a message sent from either window shows in both, and she answers one thing at a time in both. A message she could not answer goes back only to the message box of the window it came from. A spoken message comes from the window whose microphone button you pressed, and Start listening in the tray counts as the companion's. The compact companion has no message box, so when she cannot answer what you said to it, your words are not kept, and she says aloud what went wrong. The tab has the microphone, Cancel and Stop buttons; pressing the microphone there shows the companion first, because only her own window holds the microphone and plays her voice.
+
 **Privacy.** All speech processing is local. The microphone sound, the speech models and her voice stay on this computer, and no audio is ever written to disk or kept after it has been turned into text. The text of what you said goes to Claude, exactly as if you had typed it, with the same time and names and the same things her tools read (see Privacy), and like any message it is kept in your chat history on this computer. The microphone is open only while she is listening, which is when your system's microphone indicator shows; it is closed the moment you stop talking, and it is handed only to her own window and only while voice is on. Speech is made by a separate ORCA process (`orca-voice`) that is started when you turn voice on and ended when you turn it off; it contains no code that makes a network request and is not given your API key.
 
 The browser app has no voice. Until the models are approved and downloaded, voice runs only in the tests, against a scripted engine; `npm run voice:bench -- --models <dir>` measures real models once they are on disk, and downloads nothing.
@@ -110,13 +114,16 @@ Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Recipes are in [doc
 |---|---|---|
 | App opened, or back after 30 min away | greeting | 3 |
 | Route change | exploring | 2 |
-| Text field focused | working (sustained) | 1 |
-| Diary entry opened | reading (sustained) | 1 |
-| Async work pending over 600 ms | thinking (sustained) | 2 |
+| Text field focused | working (sustained) | |
+| Diary entry opened | reading (sustained) | |
+| Async work pending over 600 ms | thinking (sustained) | |
+| You talk to her (voice), or a chat turn runs, or she speaks | listening, thinking, talking (sustained, desktop app) | |
 | Tap on Muse or a world prop | interacting | 3 |
 | Inbox note received | notification | 4 |
 | Dream ticked off | celebrating | 5 |
-| No input for 60 s or tab hidden | idle | 0 |
+| No input for 60 s or tab hidden | idle | |
+
+A priority belongs to a short performance. A performance interrupts another only when its priority is higher, and any performance plays over the sustained states. Without a performance she shows the first sustained state that holds, in this order: the conversation (listening, thinking or talking), idle while you are away, thinking, working, reading. With none of them she is idle.
 
 From your activity she never infers mood, never scores productivity, and milestones never reward work volume. In chat she may guess how you feel from what you write, and says so (see Privacy).
 
@@ -135,7 +142,7 @@ From your activity she never infers mood, never scores productivity, and milesto
 - One WebGL context serves every view. Geometry is cached and shared between instances.
 - The render loop stops when no view is mounted or the tab is hidden. Thumbnails render at 30 fps, or 24 on low tier.
 - Low tier is chosen for software renderers, small touch screens and low-memory devices. It lowers resolution and drops decorative lights.
-- `prefers-reduced-motion` removes spins, hops and oscillation, and poses snap instead of animating.
+- `prefers-reduced-motion` removes spins, hops and oscillation, and poses snap instead of animating. While she talks her mouth holds still, slightly open, in every window instead of following her voice.
 - Without WebGL, an SVG portrait driven by the same engine takes over.
 
 ## Browser support

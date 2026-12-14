@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatEvent, type ChatLink, type VoiceLink } from '../../platform/contract';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
 import { useVoiceStatus } from '../../voice/useVoiceStatus';
 import { ChatSettings } from './ChatSettings';
-import { EMPTY_CHAT, fromSnapshot, PROBLEM_LINES, reduceChat, visibleLines, type ChatState } from './model';
+import { followChat } from './followChat';
+import { EMPTY_CHAT, PROBLEM_LINES, visibleLines, type ChatState } from './model';
 import s from './Chat.module.css';
 
 /**
@@ -14,25 +15,7 @@ import s from './Chat.module.css';
  */
 export function useChat(link: ChatLink): ChatState {
   const [state, setState] = useState(EMPTY_CHAT);
-  useEffect(() => {
-    let mounted = true;
-    let early: ChatEvent[] | null = [];
-    const off = link.onEvent((event) => {
-      if (early) early.push(event);
-      else setState((current) => reduceChat(current, event));
-    });
-    void link
-      .view()
-      .then(fromSnapshot, () => EMPTY_CHAT)
-      .then((start) => {
-        if (mounted && early) setState(early.reduce(reduceChat, start));
-        early = null;
-      });
-    return () => {
-      mounted = false;
-      off();
-    };
-  }, [link]);
+  useEffect(() => followChat(link, setState), [link]);
   return state;
 }
 
@@ -46,11 +29,12 @@ export interface ChatPanelProps {
   readonly chat: ChatLink;
   readonly assistant: AssistantLink;
   readonly twinName: string;
+  readonly place: OrcaWindow;
   readonly voice?: { readonly link: VoiceLink; readonly openSetup: () => void };
 }
 
 /** Her chat: the conversation, the composer, and the chat settings behind a button. */
-export function ChatPanel({ chat, assistant, twinName, voice }: ChatPanelProps) {
+export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanelProps) {
   const state = useChat(chat);
   const voiceStatus = useVoiceStatus(voice?.link ?? null);
   const voiceLine = voiceStatus && voiceBubble(voiceStatus);
@@ -64,10 +48,16 @@ export function ChatPanel({ chat, assistant, twinName, voice }: ChatPanelProps) 
   const problem = state.problem && PROBLEM_LINES[state.problem];
 
   // A message she could not answer comes back to the input, unless something new was typed meanwhile.
-  useEffect(() => {
-    const returned = state.returned;
-    if (returned) setDraft((current) => current || returned.text);
-  }, [state.returned]);
+  useEffect(
+    () =>
+      chat.onEvent((event) => {
+        if (event.type === 'settled' && event.returned?.to === place) {
+          const { text } = event.returned;
+          setDraft((current) => current || text);
+        }
+      }),
+    [chat, place],
+  );
 
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -147,6 +137,7 @@ export function ChatPanel({ chat, assistant, twinName, voice }: ChatPanelProps) 
         <textarea
           ref={input}
           autoFocus
+          data-not-activity
           className={s.input}
           aria-label={`Message ${twinName}`}
           placeholder={`Message ${twinName}…`}

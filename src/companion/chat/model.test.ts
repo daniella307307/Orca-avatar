@@ -30,16 +30,16 @@ describe('the chat as a turn runs', () => {
   });
 
   it('ends with what main stored, and the problem if there was one', () => {
-    let state = play(EMPTY_CHAT, { type: 'thinking', entry: entry('p', 'user', 'Hi') }, { type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: 'Hi' });
-    expect(state).toEqual({ entries: [], turn: null, problem: 'offline', returned: { text: 'Hi' }, seq: 2 });
+    let state = play(EMPTY_CHAT, { type: 'thinking', entry: entry('p', 'user', 'Hi') }, { type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: { text: 'Hi', to: 'companion' } });
+    expect(state).toEqual({ entries: [], turn: null, problem: 'offline', seq: 2 });
     state = play(state, { type: 'thinking', entry: entry('q', 'user', 'Hi') });
     expect(state.problem).toBeNull();
   });
 
   it('keeps the conversation shown when main could not read it', () => {
     const hi = entry('1.0', 'user', 'Hi');
-    const state = play(fromSnapshot({ entries: [hi], turn: null, seq: 0 }), { type: 'thinking', entry: entry('p', 'user', 'Hello') }, { type: 'settled', view: null, problem: 'failed', returned: 'Hello' });
-    expect(state).toEqual({ entries: [hi], turn: null, problem: 'failed', returned: { text: 'Hello' }, seq: 2 });
+    const state = play(fromSnapshot({ entries: [hi], turn: null, seq: 0 }), { type: 'thinking', entry: entry('p', 'user', 'Hello') }, { type: 'settled', view: null, problem: 'failed', returned: { text: 'Hello', to: 'world' } });
+    expect(state).toEqual({ entries: [hi], turn: null, problem: 'failed', seq: 2 });
   });
 
   it('starts over on New chat or Delete all', () => {

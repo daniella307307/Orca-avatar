@@ -1,8 +1,9 @@
 import type { ActivityEvent } from '../../activity/events';
 import { currentState, DEDUPE_WINDOW_MS, initialMachine, step, type MachineState } from './machine';
-import { ONE_SHOT_MS, SUSTAIN_TIMEOUT_MS } from './states';
+import { CONVERSATION_TIMEOUT_MS, ONE_SHOT_MS, SUSTAIN_TIMEOUT_MS, type ConversationMode } from './states';
 
 const feed = (m: MachineState, event: ActivityEvent, at: number) => step(m, { type: 'activity', record: { event, at } });
+const talk = (m: MachineState, mode: ConversationMode | null, at: number) => step(m, { type: 'conversation', mode, at });
 const tick = (m: MachineState, at: number) => step(m, { type: 'tick', at });
 
 describe('avatar state machine', () => {
@@ -112,5 +113,57 @@ describe('avatar state machine', () => {
     expect(feed(m, { type: 'editing.started' }, 2)).toBe(m);
     expect(feed(m, { type: 'user.active' }, 3)).toBe(m);
     expect(feed(m, { type: 'request.settled', requestId: 'never-started' }, 4)).toBe(m);
+  });
+
+  describe('conversation', () => {
+    it.each(['listening', 'thinking', 'talking'] as const)('shows %s while the conversation is in that mode, and idle once it ends', (mode) => {
+      let m = talk(initialMachine, mode, 0);
+      expect(currentState(m)).toBe(mode);
+      m = talk(m, null, 10);
+      expect(currentState(m)).toBe('idle');
+    });
+
+    it('lets a one-shot performance play over her talking, then goes back to talking', () => {
+      let m = talk(initialMachine, 'talking', 0);
+      m = feed(m, { type: 'task.completed' }, 10);
+      expect(currentState(m)).toBe('celebrating');
+      m = tick(m, 10 + ONE_SHOT_MS.celebrating);
+      expect(currentState(m)).toBe('talking');
+    });
+
+    it('beats resting, and the rest comes back when the conversation ends', () => {
+      let m = feed(initialMachine, { type: 'user.idle', lastActiveAt: 0 }, 0);
+      m = talk(m, 'listening', 5);
+      expect(currentState(m)).toBe('listening');
+      m = talk(m, null, 6);
+      expect(currentState(m)).toBe('idle');
+      m = feed(m, { type: 'reading.started' }, 7);
+      expect(currentState(m)).toBe('idle');
+      m = feed(m, { type: 'user.active' }, 8);
+      expect(currentState(m)).toBe('reading');
+    });
+
+    it('beats thinking from requests and working', () => {
+      let m = feed(initialMachine, { type: 'editing.started' }, 0);
+      m = feed(m, { type: 'request.started', requestId: 'a' }, 0);
+      m = talk(m, 'listening', 1);
+      expect(currentState(m)).toBe('listening');
+      m = talk(m, null, 2);
+      expect(currentState(m)).toBe('thinking');
+    });
+
+    it('does not restart its clock when the same mode arrives again', () => {
+      const m = talk(initialMachine, 'talking', 0);
+      expect(talk(m, 'talking', 50_000)).toBe(m);
+      expect(talk(initialMachine, null, 1)).toBe(initialMachine);
+    });
+
+    it('lets go of a mode whose end was lost', () => {
+      let m = talk(initialMachine, 'talking', 0);
+      m = tick(m, CONVERSATION_TIMEOUT_MS.talking - 1);
+      expect(currentState(m)).toBe('talking');
+      m = tick(m, CONVERSATION_TIMEOUT_MS.talking);
+      expect(currentState(m)).toBe('idle');
+    });
   });
 });

@@ -1,6 +1,6 @@
-import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
+import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
 import type { ModelStore } from './store';
-import { initialMachine, reduce, type Effect, type Event, type Machine } from './machine';
+import { initialMachine, isSaying, reduce, type Effect, type Event, type Machine } from './machine';
 import { parseFromWorker, type EngineConfig, type ToWorker } from './protocol';
 
 export interface VoiceProcess {
@@ -24,7 +24,7 @@ export interface VoiceDeps {
   readonly store: ModelStore;
   readonly spawn: (events: ProcessEvents) => VoiceProcess;
   readonly engine: { readonly kind: 'scripted'; readonly transcripts: readonly string[] } | { readonly kind: 'sherpa'; readonly threads: number };
-  readonly chat: { send(text: string, mode: { readonly spoken: true }): ChatSendResult; stop(): void };
+  readonly chat: { send(text: string, mode: { readonly spoken: true; readonly from: OrcaWindow }): ChatSendResult; stop(): void };
   readonly companion: { speech(speech: VoiceSpeech): void };
   readonly settings: VoiceSettings;
   readonly broadcast: (status: VoiceStatus) => void;
@@ -39,7 +39,7 @@ export interface Voice {
   setEnabled(enabled: boolean): void;
   download(): Promise<void>;
   cancelDownload(): void;
-  listen(): void;
+  listen(from: OrcaWindow): void;
   finish(): void;
   cancel(): void;
   microphoneFailed(): void;
@@ -68,7 +68,7 @@ export function createVoice(deps: VoiceDeps): Voice {
   let draining = false;
   let published = '';
 
-  const status = (): VoiceStatus => ({ enabled: machine.phase !== 'off', phase: machine.phase, problem: machine.problem, models: store.models(), rate: machine.rate });
+  const status = (): VoiceStatus => ({ enabled: machine.phase !== 'off', phase: machine.phase, problem: machine.problem, models: store.models(), rate: machine.rate, saying: isSaying(machine) });
 
   function publish(): void {
     const now = status();
@@ -147,7 +147,7 @@ export function createVoice(deps: VoiceDeps): Voice {
       case 'close-utterance':
         return deps.companion.speech({ utterance: effect.utterance, samples: new Float32Array(0), sampleRate: CLOSING_RATE, last: true });
       case 'chat-send': {
-        const result = deps.chat.send(effect.text, { spoken: true });
+        const result = deps.chat.send(effect.text, { spoken: true, from: effect.from });
         return dispatch({ type: 'sent', result: result.ok ? 'ok' : result.error });
       }
       case 'chat-stop':
@@ -197,7 +197,7 @@ export function createVoice(deps: VoiceDeps): Voice {
       if (outcome.kind === 'failed') dispatch({ type: 'download-failed' });
     },
     cancelDownload: () => store.cancel(),
-    listen: () => dispatch({ type: 'listen' }),
+    listen: (from) => dispatch({ type: 'listen', from }),
     finish: () => dispatch({ type: 'finish' }),
     cancel: () => dispatch({ type: 'cancel' }),
     microphoneFailed: () => dispatch({ type: 'microphone-failed' }),

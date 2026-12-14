@@ -86,14 +86,14 @@ describe('the key stays in main', () => {
     answers.push(await assistant.status());
     answers.push(await assistant.setModel('claude-opus-5-5'));
     answers.push(await assistant.setRetention(7));
-    answers.push(assistant.send('Hello'));
+    answers.push(assistant.send('Hello', { spoken: false, from: 'companion' }));
     await assistant.engine.idle();
     answers.push(assistant.engine.view());
     answers.push(await assistant.removeKey());
 
     // The key was really used: the client was built with it, and the request was refused.
     expect(clientsMade).toEqual([KEY]);
-    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'auth', returned: 'Hello' });
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'auth', returned: { text: 'Hello', to: 'companion' } });
     expect(answers[1]).toEqual({ ok: true, status: expect.objectContaining({ credentials: 'saved-key', keySaved: true }) });
 
     const everything = JSON.stringify([answers, events, logged.map((spy) => spy.mock.calls.map((call) => call.map(String)))]);
@@ -130,13 +130,13 @@ describe('chat settings', () => {
 
   it('without credentials, sends nothing and says so', async () => {
     await assistant.start();
-    expect(assistant.send('Hi')).toEqual({ ok: true });
-    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'no-credentials', returned: 'Hi' });
+    expect(assistant.send('Hi', { spoken: false, from: 'world' })).toEqual({ ok: true });
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'no-credentials', returned: { text: 'Hi', to: 'world' } });
     expect(clientsMade).toEqual([]);
   });
 
   it('ignores a message that is not text', () => {
-    expect(assistant.send({ text: 'Hi' })).toEqual({ ok: false, error: 'empty' });
+    expect(assistant.send({ text: 'Hi' }, { spoken: false, from: 'world' })).toEqual({ ok: false, error: 'empty' });
   });
 });
 

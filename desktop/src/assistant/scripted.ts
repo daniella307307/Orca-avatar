@@ -97,7 +97,8 @@ const HOUR = 3_600_000;
 
 /**
  * The live e2e's twin: asked to be reminded of something, she sets a reminder two hours ahead with
- * `add_reminder`, then confirms from the tool's result; anything else she repeats back.
+ * `add_reminder`, then confirms from the tool's result; asked to be shown her room, she opens it with `open_world`;
+ * anything else she repeats back.
  */
 export const demoScript =
   (clock: () => number): Script =>
@@ -105,10 +106,14 @@ export const demoScript =
     const last = request.messages.at(-1);
     const result = last?.role === 'user' && Array.isArray(last.content) ? last.content.find((b) => b.type === 'tool_result') : undefined;
     if (result) {
-      const answer = JSON.parse(String(result.content)) as { ok?: boolean; detail?: string };
-      return { content: [thinking(index), text(answer.ok ? 'Done. It’s in your Inbox.' : `I couldn’t: ${answer.detail ?? 'something went wrong'}`)], stopReason: 'end_turn' };
+      const answer = JSON.parse(String(result.content)) as { ok?: boolean; detail?: string; opened?: string };
+      const line = !answer.ok ? `I couldn’t: ${answer.detail ?? 'something went wrong'}` : answer.opened ? 'Here it is.' : 'Done. It’s in your Inbox.';
+      return { content: [thinking(index), text(line)], stopReason: 'end_turn' };
     }
     const said = lastTold(request.messages);
+    if (/show me my room/i.test(said)) {
+      return { content: [thinking(index), text('Opening it.'), toolUse(`toolu_scripted_${index}`, 'open_world', { place: 'world' })], stopReason: 'tool_use' };
+    }
     const remind = /remind me to (.+?)[.!?]*$/i.exec(said);
     if (remind) {
       const what = remind[1]!.charAt(0).toUpperCase() + remind[1]!.slice(1);

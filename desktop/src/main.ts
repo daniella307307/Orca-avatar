@@ -191,7 +191,7 @@ if (!app.requestSingleInstanceLock()) {
         openSettings: () => world.show('/voice'),
         startListening: () => {
           companion.setShown(true);
-          voice.listen();
+          voice.listen('companion');
         },
         cancel: () => voice.cancel(),
       },

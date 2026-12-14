@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { advanceTurn } from '../../../src/companion/chat/model';
-import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView } from '../../../src/platform/contract';
+import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView, type ReturnedMessage } from '../../../src/platform/contract';
 import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
 import { contextNote, type Names, type Prefix, type TurnMode } from './prompt';
 import { ProviderError, replyText, type Provider } from './provider';
@@ -46,7 +46,7 @@ export interface ConversationEngine {
   /** Tells every window the conversation shown changed, as after a model change. */
   refresh(): void;
   /** Starts a turn and returns at once; the reply arrives as events. A spoken turn asks for a reply short enough to hear. */
-  send(text: string, mode?: TurnMode): ChatSendResult;
+  send(text: string, mode: TurnMode): ChatSendResult;
   stop(): void;
   /** Settles a running turn, then makes the next message start a new conversation. */
   newChat(): Promise<void>;
@@ -216,14 +216,15 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
   return {
     view: () => ({ ...shown(), seq }),
     refresh: () => publish({ type: 'reset', view: shown() }),
-    send(raw, mode = { spoken: false }) {
+    send(raw, mode) {
       if (running) return { ok: false, error: 'busy' };
       if (raw.length > CHAT_TEXT_MAX) return { ok: false, error: 'too-long' };
       const text = raw.trim();
       if (!text) return { ok: false, error: 'empty' };
+      const returned: ReturnedMessage = { text, to: mode.from };
       const provider = deps.provider();
       if (!provider) {
-        publish({ type: 'settled', view: readable(), problem: 'no-credentials', returned: text });
+        publish({ type: 'settled', view: readable(), problem: 'no-credentials', returned });
         return { ok: true };
       }
       const controller = new AbortController();
@@ -238,7 +239,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
           const view = readable();
           // Unreadable, the conversation may not show her reply: a finished turn counts as failed, and the message goes back.
           const problem = outcome !== 'done' ? outcome : view === null ? 'failed' : null;
-          publish({ type: 'settled', view, problem, returned: kept && view !== null ? null : text });
+          publish({ type: 'settled', view, problem, returned: kept && view !== null ? null : returned });
         })
         .catch((error: unknown) => log.error('[orca] a chat turn could not settle', error));
       running = { controller, done };

@@ -7,13 +7,11 @@ export interface ChatState {
   readonly turn: ChatTurn | null;
   /** Why the last turn ended early, until the next message. */
   readonly problem: ChatProblem | null;
-  /** Their message, when it was not kept: it goes back in the input. A new object each turn, so the same text given back twice still comes back. */
-  readonly returned: { readonly text: string } | null;
   /** The number of main's last event this state holds. */
   readonly seq: number;
 }
 
-export const EMPTY_CHAT: ChatState = { entries: [], turn: null, problem: null, returned: null, seq: 0 };
+export const EMPTY_CHAT: ChatState = { entries: [], turn: null, problem: null, seq: 0 };
 
 export const fromSnapshot = (snapshot: ChatSnapshot): ChatState => ({ ...EMPTY_CHAT, entries: snapshot.entries, turn: snapshot.turn, seq: snapshot.seq });
 
@@ -40,12 +38,12 @@ export function reduceChat(state: ChatState, event: ChatEvent): ChatState {
   const { seq } = event;
   switch (event.type) {
     case 'thinking':
-      return { ...state, problem: null, returned: null, turn: advanceTurn(state.turn, event), seq };
+      return { ...state, problem: null, turn: advanceTurn(state.turn, event), seq };
     case 'streaming':
     case 'action':
       return { ...state, turn: advanceTurn(state.turn, event), seq };
     case 'settled':
-      return { entries: event.view?.entries ?? state.entries, turn: null, problem: event.problem, returned: event.returned === null ? null : { text: event.returned }, seq };
+      return { entries: event.view?.entries ?? state.entries, turn: null, problem: event.problem, seq };
     case 'reset':
       return { ...EMPTY_CHAT, entries: event.view.entries, turn: event.view.turn, seq };
   }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type VoiceModel, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
+import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceModel, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
 import type { ResolvedModels } from './catalog';
 import { createVoice, type ProcessEvents, type Voice, type VoiceDeps, type VoiceProcess } from './controller';
 import { LISTEN_TIMEOUT_MS, NOTICE_MS } from './machine';
@@ -55,7 +55,7 @@ interface Rig {
   proc: () => FakeProcess;
   statuses: VoiceStatus[];
   speech: VoiceSpeech[];
-  chatCalls: { text: string; spoken: boolean }[];
+  chatCalls: { text: string; spoken: boolean; from: string }[];
   chatStops: () => number;
   saved: { enabled: boolean; rate: number };
   setChat(send: (text: string) => ChatSendResult): void;
@@ -67,7 +67,7 @@ function rig({ present = true, enabled = false, rate = 1, outcome }: { present?:
   const processes: FakeProcess[] = [];
   const statuses: VoiceStatus[] = [];
   const speech: VoiceSpeech[] = [];
-  const chatCalls: { text: string; spoken: boolean }[] = [];
+  const chatCalls: { text: string; spoken: boolean; from: string }[] = [];
   const logged: string[] = [];
   let stops = 0;
   let send = (_text: string): ChatSendResult => ({ ok: true });
@@ -83,7 +83,7 @@ function rig({ present = true, enabled = false, rate = 1, outcome }: { present?:
     engine: { kind: 'scripted', transcripts: ['unused'] },
     chat: {
       send: (text, mode) => {
-        chatCalls.push({ text, spoken: mode.spoken });
+        chatCalls.push({ text, ...mode });
         return send(text);
       },
       stop: () => void stops++,
@@ -109,10 +109,10 @@ const settled = (problem: Extract<ChatEvent, { type: 'settled' }>['problem'] = n
 const thinking: ChatEvent = { type: 'thinking', entry: { id: 'p', kind: 'user', text: 'x' }, seq: 0 };
 const phase = (r: Rig) => r.voice.status().phase;
 
-function listening(r: Rig) {
+function listening(r: Rig, from: OrcaWindow = 'companion') {
   r.voice.setEnabled(true);
   r.proc().say({ type: 'ready', sherpa: null });
-  r.voice.listen();
+  r.voice.listen(from);
 }
 function said(r: Rig, text = 'What should I wear today?') {
   r.proc().say({ type: 'speech-start' });
@@ -199,7 +199,7 @@ describe('listening and hearing', () => {
     r.voice.audio(frame());
     expect(r.proc().types).toEqual(['init']);
 
-    r.voice.listen();
+    r.voice.listen('companion');
     expect(r.proc().types).toEqual(['init', 'listen']);
     r.voice.audio(frame());
     r.voice.audio(new Float32Array(100));
@@ -272,7 +272,7 @@ describe('her reply', () => {
     const r = rig();
     listening(r);
     said(r, ' What should I wear today? ');
-    expect(r.chatCalls).toEqual([{ text: 'What should I wear today?', spoken: true }]);
+    expect(r.chatCalls).toEqual([{ text: 'What should I wear today?', spoken: true, from: 'companion' }]);
     expect(phase(r)).toBe('speaking');
 
     chat(r.voice, thinking, streaming('Wear the blue one. It'), streaming('Wear the blue one. It suits you. Ready'));
@@ -299,7 +299,7 @@ describe('her reply', () => {
       [0, true],
       [1, false],
     ]);
-    r.voice.listen();
+    r.voice.listen('companion');
     chunk(1, true);
     expect(r.speech).toHaveLength(3);
   });
@@ -314,7 +314,22 @@ describe('her reply', () => {
     expect(phase(r)).toBe('speaking');
     r.voice.played(1);
     expect(r.voice.status()).toMatchObject({ phase: 'ready', problem: null });
-    expect(r.statuses.map((s) => s.phase)).toEqual(['starting', 'ready', 'listening', 'hearing', 'transcribing', 'speaking', 'ready']);
+    expect(r.statuses.map((s) => s.phase)).toEqual(['starting', 'ready', 'listening', 'hearing', 'transcribing', 'speaking', 'speaking', 'ready']);
+  });
+
+  it('tells every window when her voice starts and when it ends, and not again between sentences', () => {
+    const r = rig();
+    listening(r);
+    said(r);
+    expect(r.voice.status().saying).toBe(false);
+    chat(r.voice, streaming('One. '));
+    expect(r.voice.status().saying).toBe(true);
+    chat(r.voice, streaming('One. Two. '), settled());
+    r.voice.played(0);
+    expect(r.voice.status().saying).toBe(true);
+    r.voice.played(1);
+    expect(r.voice.status().saying).toBe(false);
+    expect(r.statuses.filter((s) => s.phase === 'speaking').map((s) => s.saying)).toEqual([false, true]);
   });
 
   it('ignores what is not a report of a sentence she is waiting on', () => {
@@ -324,6 +339,29 @@ describe('her reply', () => {
     chat(r.voice, streaming('One. '), settled());
     for (const bad of ['0', -1, 1.5, Number.NaN, null, undefined, {}, 99]) r.voice.played(bad);
     expect(phase(r)).toBe('speaking');
+  });
+
+  it('sends what was said from the window whose microphone started the listening, so a message she cannot keep goes back there', () => {
+    const r = rig();
+    listening(r, 'world');
+    said(r);
+    chat(r.voice, streaming('One. '));
+    r.voice.listen('companion');
+    said(r, 'And tomorrow?');
+    expect(r.chatCalls).toEqual([
+      { text: 'What should I wear today?', spoken: true, from: 'world' },
+      { text: 'And tomorrow?', spoken: true, from: 'companion' },
+    ]);
+  });
+
+  it('keeps that window when a microphone is pressed while she is still working out what was said', () => {
+    const r = rig();
+    listening(r, 'world');
+    r.proc().say({ type: 'speech-start' });
+    r.proc().say({ type: 'speech-end' });
+    r.voice.listen('companion');
+    r.proc().say({ type: 'transcript', text: 'What should I wear today?' });
+    expect(r.chatCalls).toEqual([{ text: 'What should I wear today?', spoken: true, from: 'world' }]);
   });
 
   it('speaks nothing for a message the person typed', () => {
@@ -391,7 +429,7 @@ describe('pressing the microphone while she speaks', () => {
     said(r);
     chat(r.voice, thinking, streaming('One. Two. Thr'));
     const before = r.statuses.length;
-    r.voice.listen();
+    r.voice.listen('companion');
     expect(phase(r)).toBe('listening');
     expect(r.chatStops()).toBe(1);
     expect(r.proc().types.slice(-2)).toEqual(['silence', 'listen']);
@@ -405,7 +443,7 @@ describe('pressing the microphone while she speaks', () => {
     r.voice.setEnabled(true);
     r.proc().say({ type: 'ready', sherpa: null });
     chat(r.voice, thinking);
-    r.voice.listen();
+    r.voice.listen('companion');
     expect(r.chatStops()).toBe(1);
     expect(phase(r)).toBe('listening');
   });

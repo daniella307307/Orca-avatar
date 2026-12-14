@@ -64,6 +64,12 @@ async function say(page: Page, text: string, reply: string) {
   await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
 }
 
+async function sendPaddedAndGetBackTrimmed(page: Page, text: string) {
+  await input(page).fill(` ${text} `);
+  await input(page).press('Enter');
+  await expect(input(page)).toHaveValue(text);
+}
+
 test('she chats in the expanded companion, sets a reminder with a tool, and the chat survives a restart; New chat and Delete all', async () => {
   test.setTimeout(240_000);
   profile = createProfile();
@@ -155,6 +161,32 @@ test('she chats in the expanded companion, sets a reminder with a tool, and the 
   await expect(conversation(page).getByText('Say hi to Muse.')).toBeVisible();
 });
 
+test('"Show me my room" opens the world window on her room, and its Chat tab holds the same conversation', async () => {
+  test.setTimeout(240_000);
+  profile = createProfile();
+  shell = await launchShell({ profile, env: scripted });
+  const her = await expand(shell.app);
+  const world = await worldPage(shell.app);
+  expect(world.url()).not.toMatch(/\/muse$/);
+
+  await say(her, 'Show me my room', 'Here it is.');
+  expect(await lines(her)).toEqual(['Show me my room', 'Opening it.', 'Opened your twin’s world', 'Here it is.']);
+  await expect.poll(() => world.url()).toBe('app://orca/muse');
+  await expect(world.getByRole('tab', { name: 'Wardrobe' })).toHaveAttribute('aria-selected', 'true');
+
+  // Both windows show one conversation: what she said from the companion is there, and what is sent from the world reaches her page.
+  await world.getByRole('tab', { name: 'Chat' }).click();
+  await expect(world.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
+  await expect(conversation(world).getByText('Here it is.', { exact: true })).toBeVisible();
+  expect(await lines(world)).toEqual(await lines(her));
+
+  await input(world).fill('Hello from the world');
+  await input(world).press('Enter');
+  await expect(conversation(world).getByText('You said: Hello from the world', { exact: true })).toBeVisible();
+  await expect(conversation(her).getByText('You said: Hello from the world', { exact: true })).toBeVisible();
+  expect(await lines(world)).toEqual(await lines(her));
+});
+
 test('retention deletes an old conversation when the machine wakes, with no chat', async () => {
   profile = createProfile();
   shell = await launchShell({ profile });
@@ -177,14 +209,17 @@ test('without Claude access she says how to set it up, and a key is refused with
   const page = await expand(shell.app);
   await expect(input(page)).toBeFocused();
 
-  await input(page).fill('Hi');
-  await input(page).press('Enter');
+  const world = await worldPage(shell.app);
+  await world.goto('app://orca/muse', { waitUntil: 'domcontentloaded' });
+  await world.getByRole('tab', { name: 'Chat' }).click();
+  await sendPaddedAndGetBackTrimmed(world, 'Hi from the world');
   await expect(page.getByText('I’d love to chat, but I can’t reach Claude yet.')).toBeVisible();
   await expect(page.getByText(/Chat needs Claude access/)).toBeVisible();
+  await expect(input(page)).toHaveValue('');
+
   // Nothing was kept: the message is back in the input, every time, and no conversation was stored.
-  await expect(input(page)).toHaveValue('Hi');
-  await input(page).press('Enter');
-  await expect(input(page)).toHaveValue('Hi');
+  await sendPaddedAndGetBackTrimmed(page, 'Hi');
+  await sendPaddedAndGetBackTrimmed(page, 'Hi');
   expect(count(profile.database, 'conversations')).toBe(0);
 
   await page.getByRole('button', { name: 'Open chat settings' }).click();
