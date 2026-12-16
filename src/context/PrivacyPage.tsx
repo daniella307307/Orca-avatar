@@ -3,7 +3,10 @@ import { ActivityPanel } from '../avatar/world/ActivityPanel';
 import { MODULE_NAMES } from '../app/modules';
 import { Button, Card } from '../design/ui';
 import p from '../modules/pages.module.css';
-import type { ContextLink } from '../platform/contract';
+import type { ContextLink, VoiceLink } from '../platform/contract';
+import { useVoiceStatus } from '../voice/useVoiceStatus';
+import { MicIndicator } from '../voice/MicIndicator';
+import { UnsavedNote } from '../voice/VoiceSettings';
 import { ContextTabs, PauseControls, Switch } from './controls';
 import { useContextLog, useExtensionStatus, usePrivacy } from './hooks';
 import { MODE_LABELS, type ContextEvent, type ContextSource } from './model';
@@ -31,7 +34,47 @@ const describeEvent = (e: ContextEvent) => {
   return `${what}, from ${SOURCES[e.source]}`;
 };
 
-export default function PrivacyPage({ link }: { link: ContextLink }) {
+function VoiceCard({ voice }: { voice: VoiceLink }) {
+  const status = useVoiceStatus(voice);
+  return (
+    <Card className={s.card}>
+      <h2 className={p.sectionTitle}>Voice and the microphone</h2>
+      <MicIndicator status={status} detail className={s.microphone} />
+      <ul className={s.points}>
+        <li>
+          <strong>Voice is off until you turn it on.</strong> While it is off, or on with nothing below switched on, the microphone is closed except while she is listening after you press her button, and for the few seconds of a Test microphone you press. While she listens it hears your words, turns them into text on this computer, and sends that text to Claude as a message, with a note that you said it aloud. The sound is never saved or uploaded.
+        </li>
+        <li>
+          <strong>If you let yourself interrupt her:</strong> the microphone is also open while she talks. A small model on this computer hears only whether someone is speaking. The last moment, under a second, is held in memory and nowhere else, and is dropped when she stops talking. Nothing is turned into text unless you speak over her, and then that moment is the start of your next message.
+        </li>
+        <li>
+          <strong>If you turn on “Hey Orca”:</strong> the microphone is also open while she is ready and her window is shown, even though you pressed nothing. A small keyword model on this computer hears the phrase and nothing else. It records, turns into text and sends nothing. The system’s microphone indicator stays on the whole time. Pause context pauses it.
+        </li>
+        <li>
+          <strong>Her window holds the microphone:</strong> no other window can, and hiding her closes it.
+        </li>
+      </ul>
+      {status?.wake.on && (
+        <div className={s.actions}>
+          <Button onClick={() => void voice.pauseWake(!status.wake.paused)}>{status.wake.paused ? 'Resume wake word' : 'Pause wake word until I resume'}</Button>
+          <Button onClick={() => void voice.setWake(false)}>Turn off wake word</Button>
+        </div>
+      )}
+      {status && (
+        <>
+          <UnsavedNote setting="wake" status={status} />
+          {status.wake.on && <UnsavedNote setting="wakePaused" status={status} />}
+          <UnsavedNote setting="interrupt" status={status} />
+        </>
+      )}
+      <p>
+        <Link to="/voice">Voice settings</Link>
+      </p>
+    </Card>
+  );
+}
+
+export default function PrivacyPage({ link, voice }: { link: ContextLink; voice?: VoiceLink }) {
   const privacy = usePrivacy();
   const log = useContextLog();
   const extensions = useExtensionStatus();
@@ -140,9 +183,11 @@ export default function PrivacyPage({ link }: { link: ContextLink }) {
         )}
       </Card>
 
+      {voice && <VoiceCard voice={voice} />}
+
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>Pause context</h2>
-        <p>While paused, ORCA records no context event, and from your next message she is told no mode, no kind of app and nothing about your focus session. ORCA also refuses text from VS Code and drops any that is waiting. The session keeps running and showing. Messages already in your current chat keep the mode, the kind of app and the focus line they were sent with until you start a new chat.</p>
+        <p>While paused, ORCA records no context event, and from your next message she is told no mode, no kind of app and nothing about your focus session. ORCA also refuses text from VS Code and drops any that is waiting. The session keeps running and showing. Messages already in your current chat keep the mode, the kind of app and the focus line they were sent with until you start a new chat. It also pauses the “Hey Orca” wake word, if you turned it on, which closes the microphone it was holding open.</p>
         <PauseControls scope="context" link={link} name="Context" />
       </Card>
 

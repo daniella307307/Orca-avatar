@@ -36,7 +36,7 @@ const router = createBrowserRouter([
       // The GNOME shortcut confirmation exists only in the desktop app; in a browser this path is not found.
       ...(platform.kind === 'desktop' ? [{ path: '/shortcut', element: page(<ShortcutPage link={platform.desktop.shortcut} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/voice', element: page(<VoicePage link={platform.desktop.voice} />) }] : []),
-      ...(platform.kind === 'desktop' ? [{ path: '/privacy', element: page(<PrivacyPage link={platform.desktop.context} />) }] : []),
+      ...(platform.kind === 'desktop' ? [{ path: '/privacy', element: page(<PrivacyPage link={platform.desktop.context} voice={platform.desktop.voice} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/focus', element: page(<FocusPage link={platform.desktop.focus} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/memory', element: page(<MemoryPage memory={platform.desktop.memory} context={platform.desktop.context} chat={platform.desktop.chat} />) }] : []),
     ],

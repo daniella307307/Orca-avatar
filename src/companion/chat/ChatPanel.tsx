@@ -7,6 +7,7 @@ import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, typ
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
+import { MicIndicator } from '../../voice/MicIndicator';
 import { useVoiceStatus } from '../../voice/useVoiceStatus';
 import { ChatSettings } from './ChatSettings';
 import { followChat } from './followChat';
@@ -172,6 +173,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
         {state.closed && !busy && <li className={s.closed}>Your next message starts a new chat, so what she forgot is not sent again.</li>}
       </ol>
       <p className={s.notice}>{NOTICE}</p>
+      <MicIndicator status={voiceStatus} className={s.micIndicator} />
       {voiceLine && (
         <p className={s.voiceLine} role="status">
           {voiceLine}

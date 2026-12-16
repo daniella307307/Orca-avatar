@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { VOICE_FRAME } from '../../../src/platform/contract';
 import { sherpaVersion } from './engine';
 import type { FromWorker } from './protocol';
-import { END_FRAMES, START_FRAMES } from './scripted';
+import { END_FRAMES, START_FRAMES, WAKE_FRAMES } from './scripted';
+import { INTERRUPT_GRACE_FRAMES, INTERRUPT_MIN_FRAMES } from './watch';
 import { createWorker, type WorkerDeps } from './worker';
 
 function start(overrides: Partial<WorkerDeps> = {}) {
@@ -97,6 +98,56 @@ describe('the speech process', () => {
     await worker.receive({ type: 'speak', utterance: 5, text: 'Hello.', speed: Number.NaN });
     await worker.receive({ type: 'speak', utterance: 6, text: '', speed: 1 });
     expect(sent.map((m) => m.type === 'error' && m.stage === 'speak' && m.utterance)).toEqual([4, 5, 6]);
+  });
+
+  it('tells main when speech lasts long enough while she talks, and then hears the new words from the carried frames', async () => {
+    const { worker, sent } = start();
+    await worker.receive(init);
+    sent.length = 0;
+    await worker.receive({ type: 'watch', use: 'interrupt' });
+    for (let i = 0; i < INTERRUPT_GRACE_FRAMES + INTERRUPT_MIN_FRAMES; i++) await worker.receive({ type: 'audio', samples: loud });
+    expect(sent).toEqual([{ type: 'barge-in' }]);
+    await worker.receive({ type: 'listen', carry: true });
+    for (let i = 0; i < END_FRAMES; i++) await worker.receive({ type: 'audio', samples: quiet });
+    expect(sent).toEqual([{ type: 'barge-in' }, { type: 'speech-start' }, { type: 'speech-end' }, { type: 'transcript', text: 'What should I wear today?' }]);
+  });
+
+  it('tells main when it hears the wake word, from the frames it is given, and sends nothing else', async () => {
+    const { worker, sent } = start();
+    await worker.receive(init);
+    sent.length = 0;
+    const wake = { model: { family: 'kws', files: { encoder: '/m/e', decoder: '/m/d', joiner: '/m/j', tokens: '/m/t', keywords: '/m/k' } }, threads: 1 };
+    await worker.receive({ type: 'watch', use: 'wake-word', wake });
+    for (let i = 0; i < WAKE_FRAMES + 20; i++) await worker.receive({ type: 'audio', samples: loud });
+    expect(sent).toEqual([{ type: 'wake-heard' }]);
+  });
+
+  it('hears nothing once the watch is off', async () => {
+    const { worker, sent } = start();
+    await worker.receive(init);
+    sent.length = 0;
+    await worker.receive({ type: 'watch', use: 'interrupt' });
+    await worker.receive({ type: 'watch', use: null });
+    for (let i = 0; i < INTERRUPT_GRACE_FRAMES + INTERRUPT_MIN_FRAMES + 5; i++) await worker.receive({ type: 'audio', samples: loud });
+    expect(sent).toEqual([]);
+  });
+
+  it('reports a watch that could not start, as a watch error', async () => {
+    const { worker, sent } = start({
+      create: async (_config, events) => ({
+        listen: () => undefined,
+        accept: () => undefined,
+        finish: () => undefined,
+        abort: () => undefined,
+        speak: () => undefined,
+        silence: () => undefined,
+        watch: () => events.watchFailed('no such token'),
+      }),
+    });
+    await worker.receive(init);
+    sent.length = 0;
+    await worker.receive({ type: 'watch', use: 'interrupt' });
+    expect(sent).toEqual([{ type: 'error', stage: 'watch', message: 'no such token' }]);
   });
 
   it('ignores commands that arrive before it is ready, and a second init', async () => {

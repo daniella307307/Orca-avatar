@@ -1,10 +1,11 @@
 import { PROBLEM_LINES } from '../../../src/companion/chat/model';
-import { VOICE_RATE, type ChatProblem, type ChatSendError, type OrcaWindow, type VoicePhase, type VoiceProblem } from '../../../src/platform/contract';
+import { VOICE_RATE, type ChatProblem, type ChatSendError, type ListenCause, type MicrophoneUse, type OrcaWindow, type VoicePhase, type VoiceProblem, type WakeFailure } from '../../../src/platform/contract';
 import { advance, FRESH, nextRound, type Cursor } from './sentences';
 import { cleanTranscript } from './transcript';
 
 export const LISTEN_TIMEOUT_MS = 8_000;
 export const NOTICE_MS = 4_000;
+export const TEST_MS = 4_000;
 
 export interface Reply {
   readonly turn: 'running' | 'settled';
@@ -13,6 +14,8 @@ export interface Reply {
   readonly unplayed: readonly number[];
   /** Her voice has begun. It stays up between sentences, so she does not flicker back to waiting. */
   readonly saying: boolean;
+  /** Her page could not open the microphone for this reply, so nothing listens for an interruption. */
+  readonly deaf: boolean;
 }
 
 interface Core {
@@ -21,16 +24,73 @@ interface Core {
   readonly modelsReady: boolean;
   readonly chatBusy: boolean;
   readonly nextUtterance: number;
+  readonly interrupt: boolean;
+  readonly wake: boolean;
+  readonly wakePaused: boolean;
+  readonly contextPaused: boolean;
+  /** The keyword spotter is installed and can be selected. */
+  readonly wakeModel: boolean;
+  readonly wakeFailed: WakeFailure | null;
+  /** Her window is shown, so her page can hold the microphone. */
+  readonly shown: boolean;
+  /** A microphone test is running. Only ever true in `ready`: every transition out clears it. */
+  readonly testing: boolean;
 }
 
-type Session = Core & { readonly phase: 'listening' | 'hearing' | 'transcribing'; readonly from: OrcaWindow };
+type Session = Core & { readonly phase: 'listening' | 'hearing' | 'transcribing'; readonly from: OrcaWindow; readonly by: ListenCause };
 
 export type Machine = (Core & { readonly phase: Exclude<VoicePhase, 'speaking' | Session['phase']> }) | Session | (Core & { readonly phase: 'speaking'; readonly reply: Reply });
 
 /** Whether her voice is on its way out: from the first sentence sent to the engine until the reply ends. */
 export const isSaying = (m: Machine): boolean => m.phase === 'speaking' && m.reply.saying;
 
-export const initialMachine = (rate: number, modelsReady: boolean): Machine => ({ phase: 'off', problem: null, rate, modelsReady, chatBusy: false, nextUtterance: 0 });
+export interface Switches {
+  readonly interrupt: boolean;
+  readonly wake: boolean;
+  readonly wakePaused: boolean;
+  readonly wakeModel: boolean;
+  readonly shown: boolean;
+  readonly contextPaused: boolean;
+}
+
+const NO_SWITCHES: Switches = { interrupt: false, wake: false, wakePaused: false, wakeModel: false, shown: true, contextPaused: false };
+
+export const initialMachine = (rate: number, modelsReady: boolean, switches: Switches = NO_SWITCHES): Machine => ({
+  phase: 'off',
+  problem: null,
+  rate,
+  modelsReady,
+  chatBusy: false,
+  nextUtterance: 0,
+  ...switches,
+  wakeFailed: null,
+  testing: false,
+});
+
+export type WatchedUse = Extract<MicrophoneUse, 'interrupt' | 'wake-word'>;
+
+/** What the microphone is for, from the state alone. Her page holds it open exactly when this is not `none`. */
+export function microphoneUse(m: Machine): MicrophoneUse {
+  switch (m.phase) {
+    case 'listening':
+    case 'hearing':
+      return 'utterance';
+    case 'speaking':
+      return m.interrupt && m.reply.saying && !m.reply.deaf ? 'interrupt' : 'none';
+    case 'ready':
+      if (m.testing) return 'test';
+      return m.wake && m.wakeModel && m.shown && !m.chatBusy && !m.wakePaused && !m.contextPaused && m.wakeFailed === null ? 'wake-word' : 'none';
+    default:
+      return 'none';
+  }
+}
+
+export const listenCause = (m: Machine): ListenCause | null => (m.phase === 'listening' || m.phase === 'hearing' ? m.by : null);
+
+const watching = (m: Machine): WatchedUse | null => {
+  const use = microphoneUse(m);
+  return use === 'interrupt' || use === 'wake-word' ? use : null;
+};
 
 export type Event =
   | { readonly type: 'enable' }
@@ -60,12 +120,25 @@ export type Event =
   | { readonly type: 'sent'; readonly result: 'ok' | ChatSendError }
   | { readonly type: 'played'; readonly utterance: number }
   | { readonly type: 'heard-nothing' }
-  | { readonly type: 'notice-expired' };
+  | { readonly type: 'notice-expired' }
+  | { readonly type: 'set-interrupt'; readonly on: boolean }
+  | { readonly type: 'set-wake'; readonly on: boolean }
+  | { readonly type: 'wake-paused'; readonly paused: boolean }
+  | { readonly type: 'context-paused'; readonly paused: boolean }
+  | { readonly type: 'wake-model'; readonly ready: boolean }
+  | { readonly type: 'window'; readonly shown: boolean }
+  | { readonly type: 'test' }
+  | { readonly type: 'test-end' }
+  | { readonly type: 'barge-in' }
+  | { readonly type: 'wake-heard' }
+  | { readonly type: 'watch-failed' };
 
 export type Effect =
   | { readonly type: 'start-engine' }
   | { readonly type: 'stop-engine' }
-  | { readonly type: 'engine-listen' }
+  | { readonly type: 'engine-listen'; readonly carry: boolean }
+  /** What frames are for now. The controller adds the spotter's files for the wake word. */
+  | { readonly type: 'engine-watch'; readonly use: WatchedUse | null }
   | { readonly type: 'engine-finish' }
   | { readonly type: 'engine-abort' }
   | { readonly type: 'engine-silence' }
@@ -74,14 +147,28 @@ export type Effect =
   | { readonly type: 'chat-send'; readonly text: string; readonly from: OrcaWindow }
   | { readonly type: 'chat-stop' }
   /** Starts a timer, replacing one of the same name; `ms: null` cancels it. */
-  | { readonly type: 'timer'; readonly name: 'listen' | 'notice'; readonly ms: number | null };
+  | { readonly type: 'timer'; readonly name: 'listen' | 'notice' | 'test'; readonly ms: number | null };
 
 export interface Step {
   readonly machine: Machine;
   readonly effects: readonly Effect[];
 }
 
-const core = (m: Machine): Core => ({ problem: m.problem, rate: m.rate, modelsReady: m.modelsReady, chatBusy: m.chatBusy, nextUtterance: m.nextUtterance });
+const core = (m: Machine): Core => ({
+  problem: m.problem,
+  rate: m.rate,
+  modelsReady: m.modelsReady,
+  chatBusy: m.chatBusy,
+  nextUtterance: m.nextUtterance,
+  interrupt: m.interrupt,
+  wake: m.wake,
+  wakePaused: m.wakePaused,
+  contextPaused: m.contextPaused,
+  wakeModel: m.wakeModel,
+  wakeFailed: m.wakeFailed,
+  shown: m.shown,
+  testing: false,
+});
 
 const to = (m: Machine, phase: Exclude<VoicePhase, 'speaking' | Session['phase']>, problem: VoiceProblem | null = m.problem): Machine => ({ ...core(m), phase, problem });
 
@@ -108,9 +195,11 @@ const silence = (m: Machine): readonly Effect[] => (m.phase === 'speaking' ? [{ 
 
 const hush = (m: Machine): readonly Effect[] => [...silence(m), ...(m.phase === 'speaking' && m.reply.turn === 'running' ? [{ type: 'chat-stop' as const }] : [])];
 
-const listening = (m: Machine, from: OrcaWindow): Step => ({
-  machine: { ...core(m), phase: 'listening', problem: null, from },
-  effects: [...hush(m), ...(m.chatBusy && m.phase !== 'speaking' ? [{ type: 'chat-stop' as const }] : []), { type: 'engine-listen' }, { type: 'timer', name: 'listen', ms: LISTEN_TIMEOUT_MS }],
+const endTest = (m: Machine): readonly Effect[] => (m.testing ? [{ type: 'timer', name: 'test', ms: null }] : []);
+
+const listening = (m: Machine, from: OrcaWindow, by: ListenCause): Step => ({
+  machine: { ...core(m), phase: 'listening', problem: null, from, by },
+  effects: [...endTest(m), ...hush(m), ...(m.chatBusy && m.phase !== 'speaking' ? [{ type: 'chat-stop' as const }] : []), { type: 'engine-listen', carry: by === 'interrupt' }, { type: 'timer', name: 'listen', ms: LISTEN_TIMEOUT_MS }],
 });
 
 function speak(m: Machine & { readonly phase: 'speaking' }, sentences: readonly string[], reply: Reply): Step {
@@ -127,7 +216,7 @@ function finished(step: Step): Step {
 function sendTranscript(m: Session, raw: string): Step {
   const text = cleanTranscript(raw);
   if (text === null) return ready(m, 'not-heard');
-  return { machine: { ...core(m), problem: null, phase: 'speaking', reply: { turn: 'running', cursor: FRESH, text: '', unplayed: [], saying: false } }, effects: [{ type: 'chat-send', text, from: m.from }] };
+  return { machine: { ...core(m), problem: null, phase: 'speaking', reply: { turn: 'running', cursor: FRESH, text: '', unplayed: [], saying: false, deaf: false } }, effects: [{ type: 'chat-send', text, from: m.from }] };
 }
 
 const TURN_EVENTS: ReadonlySet<Event['type']> = new Set(['chat-streaming', 'chat-action', 'chat-settled']);
@@ -162,7 +251,11 @@ const speaking = (m: Machine, e: Event): Step | undefined => {
     case 'sent':
       return e.result === 'ok' ? undefined : ready(m, REFUSED[e.result]);
     case 'listen':
-      return listening(m, e.from);
+      return listening(m, e.from, 'press');
+    case 'barge-in':
+      return microphoneUse(m) === 'interrupt' ? listening(m, 'companion', 'interrupt') : undefined;
+    case 'microphone-failed':
+      return reply.deaf ? undefined : { machine: { ...m, reply: { ...reply, deaf: true } }, effects: [] };
     case 'cancel':
       return ready(m, null, hush(m));
     default:
@@ -186,7 +279,26 @@ const TABLE: Readonly<Record<VoicePhase, (m: Machine, e: Event) => Step | undefi
     }
   },
 
-  ready: (m, e) => (e.type === 'listen' ? listening(m, e.from) : undefined),
+  ready: (m, e) => {
+    switch (e.type) {
+      case 'listen':
+        return listening(m, e.from, 'press');
+      case 'wake-heard':
+        return microphoneUse(m) === 'wake-word' ? listening(m, 'companion', 'wake-word') : undefined;
+      case 'test':
+        return m.shown ? { machine: { ...m, problem: null, testing: true }, effects: [{ type: 'timer', name: 'test', ms: TEST_MS }] } : undefined;
+      case 'test-end':
+      case 'companion-away':
+        return m.testing ? { machine: { ...m, testing: false }, effects: endTest(m) } : undefined;
+      case 'microphone-failed':
+        if (m.testing) return ready(m, 'microphone', endTest(m));
+        return microphoneUse(m) === 'wake-word' ? { machine: { ...m, wakeFailed: 'microphone' }, effects: [] } : undefined;
+      case 'watch-failed':
+        return microphoneUse(m) === 'wake-word' ? { machine: { ...m, wakeFailed: 'spotter' }, effects: [] } : undefined;
+      default:
+        return undefined;
+    }
+  },
 
   listening: (m, e) => {
     if (m.phase !== 'listening') return undefined;
@@ -249,15 +361,32 @@ const TABLE: Readonly<Record<VoicePhase, (m: Machine, e: Event) => Step | undefi
 };
 
 const off = (m: Machine): Step => ({
-  machine: to(m, 'off', null),
-  effects: [...silence(m), { type: 'timer', name: 'listen', ms: null }, { type: 'timer', name: 'notice', ms: null }, { type: 'stop-engine' }],
+  machine: { ...to(m, 'off', null), wakeFailed: null },
+  effects: [...silence(m), { type: 'timer', name: 'listen', ms: null }, { type: 'timer', name: 'notice', ms: null }, { type: 'timer', name: 'test', ms: null }, { type: 'stop-engine' }],
 });
+
+function endWakeListen(m: Machine): Step {
+  const stopped = !m.wake || m.wakePaused || m.contextPaused;
+  const wakeListen = (m.phase === 'listening' || m.phase === 'hearing' || m.phase === 'transcribing') && m.by === 'wake-word';
+  return stopped && wakeListen ? ready(m, null, [{ type: 'timer', name: 'listen', ms: null }, { type: 'engine-abort' }]) : { machine: m, effects: [] };
+}
 
 const ENGINE_UP: ReadonlySet<VoicePhase> = new Set(['starting', 'ready', 'listening', 'hearing', 'transcribing', 'speaking']);
 
-const COMMANDS: ReadonlySet<Event['type']> = new Set(['enable', 'disable', 'listen', 'cancel', 'download-started']);
+const CLEARS_PROBLEM: ReadonlySet<Event['type']> = new Set(['enable', 'disable', 'listen', 'cancel', 'download-started']);
 
+/**
+ * The one place a watch starts or stops: whenever what frames are for moves between the two watching uses. An open
+ * microphone drops a `microphone` problem, so no note says it could not open beside a banner saying it is open.
+ */
 export function reduce(before: Machine, event: Event): Step {
+  const step = transition(before, event);
+  const machine = step.machine.problem === 'microphone' && microphoneUse(step.machine) !== 'none' ? { ...step.machine, problem: null } : step.machine;
+  const now = watching(machine);
+  return { machine, effects: now === watching(before) ? step.effects : [...step.effects, { type: 'engine-watch', use: now }] };
+}
+
+function transition(before: Machine, event: Event): Step {
   let m = before;
   switch (event.type) {
     case 'rate':
@@ -274,8 +403,20 @@ export function reduce(before: Machine, event: Event): Step {
       return { machine: { ...m, problem: m.phase === 'off' || m.phase === 'needs-models' ? 'download' : m.problem }, effects: [] };
     case 'notice-expired':
       return { machine: clearsItself(m.problem) ? { ...m, problem: null } : m, effects: [] };
+    case 'set-interrupt':
+      return { machine: { ...m, interrupt: event.on }, effects: [] };
+    case 'set-wake':
+      return endWakeListen({ ...m, wake: event.on, wakeFailed: null });
+    case 'wake-paused':
+      return endWakeListen({ ...m, wakePaused: event.paused });
+    case 'context-paused':
+      return endWakeListen({ ...m, contextPaused: event.paused });
+    case 'wake-model':
+      return { machine: { ...m, wakeModel: event.ready, wakeFailed: null }, effects: [] };
+    case 'window':
+      return { machine: { ...m, shown: event.shown, testing: m.testing && event.shown }, effects: event.shown ? [] : endTest(m) };
   }
-  if (COMMANDS.has(event.type) && m.problem !== null) m = { ...m, problem: null };
+  if (CLEARS_PROBLEM.has(event.type) && m.problem !== null) m = { ...m, problem: null };
   if (event.type === 'disable') return m.phase === 'off' ? { machine: m, effects: [] } : off(m);
   if (event.type === 'engine-exit') return ENGINE_UP.has(m.phase) ? failed(m, 'process', silence(m)) : { machine: m, effects: [] };
   return TABLE[m.phase](m, event) ?? { machine: m, effects: [] };

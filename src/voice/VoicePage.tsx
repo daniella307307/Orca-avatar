@@ -1,50 +1,12 @@
-import { VOICE_RATE, type VoiceLink, type VoiceModel, type VoiceStatus } from '../platform/contract';
+import { VOICE_RATE, type VoiceLink, type VoiceStatus } from '../platform/contract';
 import { Button, Card } from '../design/ui';
 import p from '../modules/pages.module.css';
-import { DOWNLOAD_FAILURES, megabytes, PHASE_LINES, PROBLEM_NOTES } from './labels';
+import { megabytes, PHASE_LINES, PROBLEM_NOTES } from './labels';
+import { MicIndicator } from './MicIndicator';
+import { ModelRow } from './ModelRow';
 import { useVoiceStatus } from './useVoiceStatus';
+import { InterruptCard, MicrophoneCard, WakeCard } from './VoiceSettings';
 import s from './VoicePage.module.css';
-
-const ROLE_NAMES = { vad: 'Hears you start and stop', stt: 'Speech to text', tts: 'Her voice' } as const;
-
-function ModelRow({ model }: { model: VoiceModel }) {
-  const done = model.state === 'ready';
-  return (
-    <li className={s.model}>
-      <div className={s.modelHead}>
-        <strong>{model.name}</strong>
-        <span className={s.muted}>{ROLE_NAMES[model.role]}</span>
-      </div>
-      <p className={s.muted}>{model.purpose}</p>
-      <dl className={s.facts}>
-        <div>
-          <dt>Size</dt>
-          <dd>{megabytes(model.bytes)}</dd>
-        </div>
-        <div>
-          <dt>From</dt>
-          <dd>{model.source}</dd>
-        </div>
-        <div>
-          <dt>Licence</dt>
-          <dd>{model.licence}</dd>
-        </div>
-        <div>
-          <dt>State</dt>
-          <dd>
-            {done ? 'Downloaded' : model.state === 'downloading' ? `Downloading, ${megabytes(model.received)} of ${megabytes(model.bytes)}` : model.state === 'failed' ? 'Failed' : 'Not downloaded'}
-          </dd>
-        </div>
-      </dl>
-      {model.state === 'downloading' && <progress className={s.progress} max={model.bytes} value={model.received} aria-label={`Downloading ${model.name}`} />}
-      {model.state === 'failed' && model.failure && (
-        <p role="alert" className={s.error}>
-          {DOWNLOAD_FAILURES[model.failure]}
-        </p>
-      )}
-    </li>
-  );
-}
 
 function Models({ status, link }: { status: VoiceStatus; link: VoiceLink }) {
   const missing = status.models.filter((m) => m.state !== 'ready');
@@ -94,9 +56,11 @@ export default function VoicePage({ link }: { link: VoiceLink }) {
         </div>
       </header>
 
+      <MicIndicator status={status} detail className={s.indicator} />
+
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>What voice does</h2>
-        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude as a chat message, and speaks the reply in her own voice.</p>
+        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude as a chat message, and speaks the reply in her own voice. Two optional switches below let you interrupt her by talking and wake her by saying “Hey Orca”.{status && !status.interrupt && !status.wake.on ? ' Both are off.' : ''}</p>
         <ul className={s.points}>
           <li>
             <strong>Stays on this computer:</strong> the microphone sound, the speech models and her voice. No audio ever leaves it, and none is saved.
@@ -105,7 +69,7 @@ export default function VoicePage({ link }: { link: VoiceLink }) {
             <strong>Goes to Claude:</strong> the text of what you said and a note that you said it aloud, with the same context as a typed message, listed on the Privacy page. Like any message, it is also kept in your chat history on this computer.
           </li>
           <li>
-            <strong>The microphone</strong> is open only while she is listening, which is while the system’s microphone indicator shows. It is off by default, and only her own window can use it.
+            <strong>The microphone</strong> is closed unless you press her button or Test microphone, or turn on one of the switches. With nothing switched on, it is open only while she is listening and for a test. If you turn on interrupting it is also open while she talks, and if you turn on the wake word it is also open while she is ready. Those two use small models that hear whether someone is speaking, or the phrase “Hey Orca”, and record nothing; interrupting holds the last moment, under a second, in memory so your first words are not lost. Only her own window can use it, and when it is open for anything but a listen you pressed for, a banner on her, in the tray and on this page says so.
           </li>
         </ul>
       </Card>
@@ -145,6 +109,9 @@ export default function VoicePage({ link }: { link: VoiceLink }) {
               />
             </label>
           </Card>
+          <InterruptCard status={status} link={link} />
+          <WakeCard status={status} link={link} />
+          <MicrophoneCard status={status} link={link} />
         </>
       )}
     </div>

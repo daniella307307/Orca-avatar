@@ -1,22 +1,29 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceModel, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
-import type { ResolvedModels } from './catalog';
+import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceDevice, type VoiceModel, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
+import type { ResolvedModels, ResolvedWake } from './catalog';
 import { createVoice, type ProcessEvents, type Voice, type VoiceDeps, type VoiceProcess } from './controller';
 import { LISTEN_TIMEOUT_MS, NOTICE_MS } from './machine';
 import type { FromWorker, ToWorker } from './protocol';
 import type { DownloadOutcome, ModelStore } from './store';
+import { voiceTrayItems } from './trayItems';
 
-const MODEL: VoiceModel = { id: 'm', role: 'stt', name: 'M', purpose: 'p', bytes: 10, licence: 'MIT', source: 'github.com', state: 'ready', received: 10, failure: null };
+const MODEL: VoiceModel = { id: 'm', role: 'stt', name: 'M', purpose: 'p', bytes: 10, licence: 'MIT', source: 'github.com', state: 'ready', received: 10, failure: null, selectable: true };
+
+const WAKE: VoiceModel = { ...MODEL, id: 'w', role: 'wake', selectable: true };
 
 function fakeStore(present: boolean, outcome: DownloadOutcome = { kind: 'done' }) {
   let here = present;
+  const wake = { present: true, state: 'ready' as 'ready' | 'absent' };
   const listeners = new Set<() => void>();
-  const store: ModelStore & { changed(): void; received: number } = {
+  const store: ModelStore & { changed(): void; received: number; wake: { present: boolean; state: 'ready' | 'absent' } } = {
     received: 0,
     open: async () => undefined,
     models: () => [{ ...MODEL, state: here ? 'ready' : 'absent', received: store.received }],
     resolved: () => (here ? ({} as ResolvedModels) : null),
+    wakeModel: () => (wake.present ? { ...WAKE, state: wake.state } : null),
+    resolvedWake: () => (wake.present && wake.state === 'ready' ? ({ family: 'kws', files: {} } as unknown as ResolvedWake) : null),
+    downloadWake: async () => ({ kind: 'done' }),
     async download() {
       if (outcome.kind === 'done') here = true;
       listeners.forEach((l) => l());
@@ -25,6 +32,7 @@ function fakeStore(present: boolean, outcome: DownloadOutcome = { kind: 'done' }
     cancel: vi.fn(),
     onChange: (l) => (listeners.add(l), () => void listeners.delete(l)),
     changed: () => listeners.forEach((l) => l()),
+    wake,
   };
   return store;
 }
@@ -57,13 +65,15 @@ interface Rig {
   speech: VoiceSpeech[];
   chatCalls: { text: string; spoken: boolean; from: string }[];
   chatStops: () => number;
-  saved: { enabled: boolean; rate: number };
+  saved: { enabled: boolean; rate: number; interrupt: boolean; wake: boolean; wakePaused: boolean; input: VoiceDevice | null };
+  state: { shown: boolean; contextPaused: boolean; savingFails: boolean };
+  levels: number[];
   setChat(send: (text: string) => ChatSendResult): void;
   logged: string[];
   store: ReturnType<typeof fakeStore>;
 }
 
-function rig({ present = true, enabled = false, rate = 1, outcome }: { present?: boolean; enabled?: boolean; rate?: number; outcome?: DownloadOutcome } = {}): Rig {
+function rig({ present = true, enabled = false, rate = 1, outcome, interrupt = false, wake = false, wakePaused = false }: { present?: boolean; enabled?: boolean; rate?: number; outcome?: DownloadOutcome; interrupt?: boolean; wake?: boolean; wakePaused?: boolean } = {}): Rig {
   const processes: FakeProcess[] = [];
   const statuses: VoiceStatus[] = [];
   const speech: VoiceSpeech[] = [];
@@ -71,7 +81,9 @@ function rig({ present = true, enabled = false, rate = 1, outcome }: { present?:
   const logged: string[] = [];
   let stops = 0;
   let send = (_text: string): ChatSendResult => ({ ok: true });
-  const saved = { enabled, rate };
+  const saved: Rig['saved'] = { enabled, rate, interrupt, wake, wakePaused, input: null };
+  const state = { shown: true, contextPaused: false, savingFails: false };
+  const levels: number[] = [];
   const store = fakeStore(present, outcome);
   const deps: VoiceDeps = {
     store,
@@ -88,18 +100,37 @@ function rig({ present = true, enabled = false, rate = 1, outcome }: { present?:
       },
       stop: () => void stops++,
     },
-    companion: { speech: (s) => void speech.push(s) },
+    companion: { speech: (s) => void speech.push(s), shown: () => state.shown },
+    contextPaused: () => state.contextPaused,
+    level: (n) => void levels.push(n),
     settings: {
       enabled: () => saved.enabled,
       setEnabled: (v) => void (saved.enabled = v),
       rate: () => saved.rate,
       setRate: (v) => void (saved.rate = v),
+      interrupt: () => saved.interrupt,
+      setInterrupt: (v) => {
+        if (state.savingFails) throw new Error('disk full');
+        saved.interrupt = v;
+      },
+      wake: () => saved.wake,
+      setWake: (v) => {
+        if (state.savingFails) throw new Error('disk full');
+        saved.wake = v;
+      },
+      wakePaused: () => saved.wakePaused,
+      setWakePaused: (v) => {
+        if (state.savingFails) throw new Error('disk full');
+        saved.wakePaused = v;
+      },
+      input: () => saved.input,
+      setInput: (v) => void (saved.input = v),
     },
     broadcast: (s) => void statuses.push(s),
     log: { error: (m: string) => void logged.push(m), info: (m: string) => void logged.push(m) },
   };
   const voice = createVoice(deps);
-  return { voice, processes, proc: () => processes.at(-1)!, statuses, speech, chatCalls, chatStops: () => stops, saved, setChat: (f) => void (send = f), logged, store };
+  return { voice, processes, proc: () => processes.at(-1)!, statuses, speech, chatCalls, chatStops: () => stops, saved, setChat: (f) => void (send = f), logged, store, state, levels };
 }
 
 const frame = (level = 0.3) => Float32Array.from({ length: VOICE_FRAME }, (_, i) => level * Math.sin(i / 3));
@@ -558,5 +589,374 @@ describe('quitting', () => {
     expect(r.store.cancel).toHaveBeenCalled();
     vi.advanceTimersByTime(LISTEN_TIMEOUT_MS * 2);
     expect(r.voice.status().problem).toBeNull();
+  });
+});
+
+const sentTypes = (r: Rig) => r.proc().sent.map((m) => (m.type === 'watch' ? `watch:${m.use}` : m.type === 'listen' ? (m.carry ? 'listen:carry' : 'listen') : m.type));
+const ready = (r: Rig) => {
+  r.voice.setEnabled(true);
+  r.proc().say({ type: 'ready', sherpa: null });
+};
+const speakingReply = (r: Rig) => {
+  listening(r);
+  said(r);
+  chat(r.voice, thinking, streaming('One. Two. Thr'));
+};
+
+describe('the status says what the microphone is for', () => {
+  it('is closed with both switches off, in every phase of a spoken turn', () => {
+    const r = rig();
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', interrupt: false, wake: { on: false, paused: false, contextPaused: false } });
+    ready(r);
+    expect(r.voice.status().microphone).toBe('none');
+    r.voice.listen('companion');
+    expect(r.voice.status().microphone).toBe('utterance');
+    said(r);
+    chat(r.voice, thinking, streaming('One. Two. Thr'));
+    expect(phase(r)).toBe('speaking');
+    expect(r.voice.status().microphone).toBe('none');
+    r.voice.cancel();
+    expect(r.voice.status().microphone).toBe('none');
+    expect(sentTypes(r).filter((t) => t.startsWith('watch'))).toEqual([]);
+  });
+
+  it('starts with the switches as they were saved, and with the model as the store has it', async () => {
+    const r = rig({ interrupt: true, wake: true, enabled: true });
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    expect(r.voice.status()).toMatchObject({ interrupt: true, microphone: 'wake-word', wake: { on: true } });
+  });
+});
+
+describe('interrupting her', () => {
+  it('opens the microphone for it once her voice has begun, and sends frames to the process', () => {
+    const r = rig({ interrupt: true });
+    speakingReply(r);
+    expect(r.voice.status().microphone).toBe('interrupt');
+    expect(sentTypes(r)).toContain('watch:interrupt');
+    r.voice.audio(frame());
+    expect(sentTypes(r).at(-1)).toBe('audio');
+  });
+
+  it('stops her and listens when the process hears speech, carrying what interrupted her', () => {
+    const r = rig({ interrupt: true });
+    speakingReply(r);
+    r.proc().say({ type: 'barge-in' });
+    expect(phase(r)).toBe('listening');
+    expect(r.chatStops()).toBe(1);
+    expect(sentTypes(r).slice(-3)).toEqual(['silence', 'listen:carry', 'watch:null']);
+    expect(r.voice.status().microphone).toBe('utterance');
+  });
+
+  it('ignores a report that comes after the switch was turned off or she stopped', () => {
+    const r = rig({ interrupt: true });
+    speakingReply(r);
+    r.voice.setInterrupt(false);
+    expect(sentTypes(r).at(-1)).toBe('watch:null');
+    r.proc().say({ type: 'barge-in' });
+    expect(phase(r)).toBe('speaking');
+    expect(r.saved.interrupt).toBe(false);
+    const q = rig({ interrupt: true });
+    ready(q);
+    q.proc().say({ type: 'barge-in' });
+    expect(phase(q)).toBe('ready');
+  });
+
+  it('sends nothing to the process while the switch is off, even with frames arriving while she talks', () => {
+    const r = rig();
+    speakingReply(r);
+    const before = r.proc().sent.length;
+    r.voice.audio(frame());
+    r.voice.audio(frame());
+    expect(r.proc().sent.length).toBe(before);
+  });
+
+  it('remembers the switch', () => {
+    const r = rig();
+    r.voice.setInterrupt(true);
+    expect(r.saved.interrupt).toBe(true);
+    expect(r.voice.status().interrupt).toBe(true);
+  });
+});
+
+describe('the wake word', () => {
+  const armed = async (patch: Parameters<typeof rig>[0] = {}) => {
+    const r = rig({ wake: true, enabled: true, ...patch });
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    return r;
+  };
+
+  it('opens the microphone for it while she is ready, and tells the process which model, by path', async () => {
+    const r = await armed();
+    expect(r.voice.status().microphone).toBe('wake-word');
+    const watch = r.proc().sent.find((m) => m.type === 'watch');
+    expect(watch).toMatchObject({ type: 'watch', use: 'wake-word', wake: { model: { family: 'kws' }, threads: 1 } });
+    r.voice.audio(frame());
+    expect(sentTypes(r).at(-1)).toBe('audio');
+  });
+
+  it('listens as the button does when the process hears it, and watches again afterwards', async () => {
+    const r = await armed();
+    r.proc().say({ type: 'wake-heard' });
+    expect(phase(r)).toBe('listening');
+    expect(sentTypes(r).slice(-2)).toEqual(['listen', 'watch:null']);
+  });
+
+  it('keeps the microphone closed when the model is not there, the voice is off, or the switch is off', async () => {
+    const r = await armed();
+    r.store.wake.state = 'absent';
+    r.store.changed();
+    expect(r.voice.status().microphone).toBe('none');
+    expect(sentTypes(r).at(-1)).toBe('watch:null');
+    r.store.wake.state = 'ready';
+    r.store.changed();
+    expect(r.voice.status().microphone).toBe('wake-word');
+    r.voice.setEnabled(false);
+    expect(r.voice.status().microphone).toBe('none');
+    const off = rig({ enabled: true });
+    await off.voice.start();
+    off.proc().say({ type: 'ready', sherpa: null });
+    expect(off.voice.status().microphone).toBe('none');
+    expect(off.proc().sent.some((m) => m.type === 'watch')).toBe(false);
+  });
+
+  it('pauses and resumes from a page or the tray, and Pause context pauses it too', async () => {
+    const r = await armed();
+    r.voice.pauseWake(true);
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', wake: { on: true, paused: true } });
+    r.voice.audio(frame());
+    expect(sentTypes(r).at(-1)).toBe('watch:null');
+    r.voice.pauseWake(false);
+    expect(r.voice.status().microphone).toBe('wake-word');
+    r.voice.contextPaused(true);
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', wake: { contextPaused: true, paused: false } });
+    r.proc().say({ type: 'wake-heard' });
+    expect(phase(r)).toBe('ready');
+    r.voice.contextPaused(false);
+    expect(r.voice.status().microphone).toBe('wake-word');
+  });
+
+  it('keeps a pause until it is resumed, across a restart', async () => {
+    const r = await armed();
+    r.voice.pauseWake(true);
+    expect(r.saved.wakePaused).toBe(true);
+    const restarted = rig({ wake: true, enabled: true, wakePaused: r.saved.wakePaused });
+    await restarted.voice.start();
+    restarted.proc().say({ type: 'ready', sherpa: null });
+    expect(restarted.voice.status()).toMatchObject({ phase: 'ready', microphone: 'none', wake: { on: true, paused: true } });
+    expect(restarted.proc().sent.some((m) => m.type === 'watch')).toBe(false);
+    restarted.voice.pauseWake(false);
+    expect(restarted.saved.wakePaused).toBe(false);
+    expect(restarted.voice.status().microphone).toBe('wake-word');
+  });
+
+  it('pauses even when the pause cannot be saved, and says it lasts only until ORCA quits', async () => {
+    const r = await armed();
+    r.state.savingFails = true;
+    expect(() => r.voice.pauseWake(true)).not.toThrow();
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', wake: { paused: true }, unsaved: { wakePaused: true } });
+    expect(sentTypes(r).at(-1)).toBe('watch:null');
+    expect(r.statuses.at(-1)?.unsaved.wakePaused).toBe(true);
+    expect(r.logged.some((line) => line.includes('pause could not be saved'))).toBe(true);
+    expect(r.saved.wakePaused).toBe(false);
+    r.state.savingFails = false;
+    r.voice.pauseWake(false);
+    expect(r.voice.status()).toMatchObject({ microphone: 'wake-word', wake: { paused: false }, unsaved: { wakePaused: false } });
+  });
+
+  it('says a switch turned off whose save failed lasts only until ORCA quits, and comes back on after a restart', async () => {
+    const r = rig({ wake: true, interrupt: true, enabled: true });
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    r.state.savingFails = true;
+    r.voice.setWake(false);
+    r.voice.setInterrupt(false);
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', interrupt: false, wake: { on: false }, unsaved: { wake: true, interrupt: true, wakePaused: false } });
+    expect(r.statuses.at(-1)?.unsaved).toEqual({ wake: true, interrupt: true, wakePaused: false });
+    const again = rig({ ...r.saved });
+    await again.voice.start();
+    again.proc().say({ type: 'ready', sherpa: null });
+    expect(again.voice.status()).toMatchObject({ microphone: 'wake-word', interrupt: true, wake: { on: true }, unsaved: { wake: false, interrupt: false } });
+  });
+
+  it('clears an unsaved switch once the same switch saves, or once it is set back to what is saved', async () => {
+    const r = await armed();
+    r.state.savingFails = true;
+    r.voice.setWake(false);
+    r.voice.setInterrupt(true);
+    expect(r.voice.status().unsaved).toEqual({ wake: true, interrupt: true, wakePaused: false });
+    r.voice.setInterrupt(false);
+    expect(r.voice.status().unsaved).toEqual({ wake: true, interrupt: false, wakePaused: false });
+    r.state.savingFails = false;
+    r.voice.pauseWake(true);
+    expect(r.voice.status().unsaved.wake).toBe(true);
+    r.voice.setWake(false);
+    expect(r.voice.status().unsaved).toEqual({ wake: false, interrupt: false, wakePaused: false });
+    expect(r.saved.wake).toBe(false);
+  });
+
+  it('says a resume whose save failed lasts only until ORCA quits, and is paused again after a restart', async () => {
+    const r = rig({ wake: true, enabled: true, wakePaused: true });
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    r.state.savingFails = true;
+    r.voice.pauseWake(false);
+    expect(r.voice.status()).toMatchObject({ microphone: 'wake-word', wake: { paused: false }, unsaved: { wakePaused: true } });
+    expect(r.logged.some((line) => line.includes('resume could not be saved'))).toBe(true);
+    const again = rig({ ...r.saved });
+    await again.voice.start();
+    again.proc().say({ type: 'ready', sherpa: null });
+    expect(again.voice.status()).toMatchObject({ microphone: 'none', wake: { paused: true }, unsaved: { wakePaused: false } });
+  });
+
+  it('turns the wake word and interruption off even when the switch cannot be saved', async () => {
+    const r = await armed();
+    r.voice.setInterrupt(true);
+    r.state.savingFails = true;
+    expect(() => r.voice.setWake(false)).not.toThrow();
+    expect(() => r.voice.setInterrupt(false)).not.toThrow();
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', wake: { on: false } });
+    expect(sentTypes(r).at(-1)).toBe('watch:null');
+    expect(r.logged.filter((line) => line.includes('switch could not be saved'))).toHaveLength(2);
+  });
+
+  it('never tells the windows a change that saves could not be saved', async () => {
+    const r = rig({ enabled: true });
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    const before = r.statuses.length;
+    r.voice.setWake(true);
+    r.voice.setInterrupt(true);
+    r.voice.pauseWake(true);
+    r.voice.pauseWake(false);
+    const unsaved = r.statuses.slice(before).map((s) => s.unsaved);
+    expect(unsaved.length).toBeGreaterThan(0);
+    expect(unsaved.filter((u) => u.wake || u.interrupt || u.wakePaused)).toEqual([]);
+  });
+
+  it('ends a listen the wake word started when the pause cannot be saved', async () => {
+    const r = await armed();
+    r.proc().say({ type: 'wake-heard' });
+    expect(r.voice.status().startedBy).toBe('wake-word');
+    r.state.savingFails = true;
+    r.voice.pauseWake(true);
+    expect(r.voice.status()).toMatchObject({ phase: 'ready', microphone: 'none' });
+    r.proc().say({ type: 'transcript', text: 'something private' });
+    expect(r.chatCalls).toEqual([]);
+  });
+
+  it('ends a listen it started from the tray’s Pause or Turn off, as the voice page does', async () => {
+    for (const label of ['Pause wake word until I resume', 'Turn off wake word']) {
+      const r = await armed();
+      r.proc().say({ type: 'wake-heard' });
+      const tray = voiceTrayItems(r.voice.status(), { openSettings: () => undefined, startListening: () => undefined, cancel: () => undefined, pauseWake: r.voice.pauseWake, turnOffWake: () => r.voice.setWake(false), turnOffInterrupt: () => undefined });
+      tray.find((item) => item.label === label)!.click();
+      expect(r.voice.status(), label).toMatchObject({ phase: 'ready', microphone: 'none' });
+      r.proc().say({ type: 'transcript', text: 'something private' });
+      expect(r.chatCalls, label).toEqual([]);
+    }
+  });
+
+  it('closes while her window is hidden, and opens when she is shown', async () => {
+    const r = await armed();
+    r.voice.companionShown(false);
+    expect(r.voice.status().microphone).toBe('none');
+    r.voice.companionShown(true);
+    expect(r.voice.status().microphone).toBe('wake-word');
+  });
+
+  it('reports a spotter that cannot start, and a microphone that will not open, in the status the windows read, until voice is turned off and on', async () => {
+    const r = await armed();
+    r.proc().say({ type: 'error', stage: 'watch', message: 'no such token' });
+    expect(r.voice.status()).toMatchObject({ microphone: 'none', problem: null, wake: { on: true, failed: 'spotter' } });
+    expect(r.logged.join('\n')).toContain('no such token');
+    r.voice.listen('companion');
+    r.voice.cancel();
+    expect(r.voice.status().wake.failed).toBe('spotter');
+    r.voice.setEnabled(false);
+    r.voice.setEnabled(true);
+    r.proc().say({ type: 'ready', sherpa: null });
+    expect(r.voice.status()).toMatchObject({ microphone: 'wake-word', wake: { failed: null } });
+    const q = await armed();
+    q.voice.microphoneFailed();
+    expect(q.voice.status()).toMatchObject({ microphone: 'none', problem: null, wake: { failed: 'microphone' } });
+  });
+
+  it('fails the watch, rather than claim an open microphone, when the model went missing under it', async () => {
+    const r = rig({ wake: true, enabled: true });
+    r.store.wake.state = 'absent';
+    await r.voice.start();
+    r.proc().say({ type: 'ready', sherpa: null });
+    expect(r.voice.status().microphone).toBe('none');
+  });
+
+  it('remembers the switch, and downloads the model only when asked', async () => {
+    const r = rig();
+    r.voice.setWake(true);
+    expect(r.saved.wake).toBe(true);
+    await r.voice.downloadWake();
+    expect(r.voice.status().wake.model).toMatchObject({ id: 'w', role: 'wake' });
+  });
+});
+
+describe('the microphone test and the device list', () => {
+  it('opens the microphone for a test, relays levels while it runs, and closes it after four seconds', async () => {
+    const r = rig();
+    ready(r);
+    r.voice.level(0.5);
+    expect(r.levels).toEqual([]);
+    r.voice.test();
+    expect(r.voice.status().microphone).toBe('test');
+    r.voice.level(0.5);
+    r.voice.level(7);
+    r.voice.level('loud');
+    r.voice.level(NaN);
+    expect(r.levels).toEqual([0.5, 1]);
+    r.voice.audio(frame());
+    expect(r.proc().sent.some((m) => m.type === 'audio')).toBe(false);
+    vi.advanceTimersByTime(4_000);
+    expect(r.voice.status().microphone).toBe('none');
+    r.voice.level(0.5);
+    expect(r.levels).toEqual([0.5, 1]);
+  });
+
+  it('does not test while her window is hidden', async () => {
+    const r = rig();
+    ready(r);
+    r.voice.companionShown(false);
+    r.voice.test();
+    expect(r.voice.status().microphone).toBe('none');
+  });
+
+  it('keeps the devices her page reports, as ids and labels, while it holds a microphone, and drops the rest', async () => {
+    const r = rig();
+    ready(r);
+    r.voice.devices([{ id: 'a', label: 'Early' }]);
+    expect(r.voice.status().input.devices).toEqual([]);
+    r.voice.test();
+    r.voice.devices([{ id: 'a', label: 'Fake mic', extra: 'x' }, { id: 'a', label: 'again' }, { id: '', label: 'no id' }, { id: 'b' }, 'x', { id: 'c', label: 'C' }]);
+    expect(r.voice.status().input.devices).toEqual([
+      { id: 'a', label: 'Fake mic' },
+      { id: 'c', label: 'C' },
+    ]);
+    r.voice.devices('not a list');
+    expect(r.voice.status().input.devices).toHaveLength(2);
+    r.voice.devices(Array.from({ length: 50 }, (_, i) => ({ id: `d${i}`, label: 'x' })));
+    expect(r.voice.status().input.devices).toHaveLength(32);
+  });
+
+  it('remembers the chosen device, with its label, and the system default', async () => {
+    const r = rig();
+    r.voice.chooseInput({ id: 'a', label: 'Fake mic', extra: 1 });
+    expect(r.saved.input).toEqual({ id: 'a', label: 'Fake mic' });
+    expect(r.voice.status().input.chosen).toEqual({ id: 'a', label: 'Fake mic' });
+    r.voice.chooseInput({ id: 5 });
+    r.voice.chooseInput('a');
+    r.voice.chooseInput(undefined);
+    expect(r.saved.input).toEqual({ id: 'a', label: 'Fake mic' });
+    r.voice.chooseInput(null);
+    expect(r.saved.input).toBeNull();
+    expect(r.voice.status().input.chosen).toBeNull();
   });
 });

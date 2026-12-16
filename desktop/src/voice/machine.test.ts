@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { VOICE_RATE, type VoicePhase, type VoiceProblem } from '../../../src/platform/contract';
-import { LISTEN_TIMEOUT_MS, NOTICE_MS, initialMachine, isSaying, reduce, type Effect, type Event, type Machine, type Reply } from './machine';
+import { trayTooltip } from '../../../src/voice/labels';
+import { LISTEN_TIMEOUT_MS, NOTICE_MS, TEST_MS, initialMachine, isSaying, listenCause, microphoneUse, reduce, type Effect, type Event, type Machine, type Reply } from './machine';
 import { FRESH } from './sentences';
 
 const AWAY: Event[] = [
@@ -16,13 +17,13 @@ const AWAY: Event[] = [
   { type: 'companion-away' },
 ];
 
-const idle: Reply = { turn: 'running', cursor: FRESH, text: '', unplayed: [], saying: false };
+const idle: Reply = { turn: 'running', cursor: FRESH, text: '', unplayed: [], saying: false, deaf: false };
 const SESSION: readonly VoicePhase[] = ['listening', 'hearing', 'transcribing'];
 const at = (phase: VoicePhase, patch: Partial<Machine> & { reply?: Reply } = {}): Machine =>
-  ({ ...initialMachine(1, true), phase, ...(phase === 'speaking' ? { reply: idle } : {}), ...(SESSION.includes(phase) ? { from: 'companion' } : {}), ...patch }) as Machine;
+  ({ ...initialMachine(1, true), phase, ...(phase === 'speaking' ? { reply: idle } : {}), ...(SESSION.includes(phase) ? { from: 'companion', by: 'press' } : {}), ...patch }) as Machine;
 const speaking = (reply: Partial<Reply> = {}, patch: Partial<Machine> = {}) => at('speaking', { ...patch, reply: { ...idle, ...reply } });
 
-const timer = (name: 'listen' | 'notice', ms: number | null): Effect => ({ type: 'timer', name, ms });
+const timer = (name: 'listen' | 'notice' | 'test', ms: number | null): Effect => ({ type: 'timer', name, ms });
 const step = (m: Machine, ...events: Event[]) => {
   const effects: Effect[] = [];
   let machine = m;
@@ -81,7 +82,7 @@ describe('turning voice on and off', () => {
 
 describe('listening', () => {
   it('opens a listening session with an eight-second wait for the first word', () => {
-    expect(step(at('ready'), { type: 'listen', from: 'companion' })).toMatchObject({ phase: 'listening', problem: null, effects: [{ type: 'engine-listen' }, timer('listen', LISTEN_TIMEOUT_MS)] });
+    expect(step(at('ready'), { type: 'listen', from: 'companion' })).toMatchObject({ phase: 'listening', problem: null, effects: [{ type: 'engine-listen', carry: false }, timer('listen', LISTEN_TIMEOUT_MS)] });
     expect(LISTEN_TIMEOUT_MS).toBe(8_000);
   });
 
@@ -318,7 +319,7 @@ describe('pressing the microphone while she is speaking', () => {
     const talking = step(speaking(), { type: 'chat-streaming', text: 'One. Two' }).machine;
     const pressed = step(talking, { type: 'listen', from: 'companion' });
     expect(pressed).toMatchObject({ phase: 'listening', problem: null });
-    expect(pressed.effects).toEqual([{ type: 'engine-silence' }, { type: 'chat-stop' }, { type: 'engine-listen' }, timer('listen', LISTEN_TIMEOUT_MS)]);
+    expect(pressed.effects).toEqual([{ type: 'engine-silence' }, { type: 'chat-stop' }, { type: 'engine-listen', carry: false }, timer('listen', LISTEN_TIMEOUT_MS)]);
     expect(step(pressed.machine, { type: 'played', utterance: 0 }).phase).toBe('listening');
     expect(step(pressed.machine, { type: 'chat-streaming', text: 'One. Two. Three.' }).phase).toBe('listening');
     expect(step(pressed.machine, { type: 'chat-settled', problem: 'stopped' }).phase).toBe('listening');
@@ -326,7 +327,7 @@ describe('pressing the microphone while she is speaking', () => {
 
   it('does not stop a chat turn that already settled, only the audio still playing', () => {
     const settled = step(speaking(), { type: 'chat-streaming', text: 'One. ' }, { type: 'chat-settled', problem: null }).machine;
-    expect(step(settled, { type: 'listen', from: 'companion' }).effects).toEqual([{ type: 'engine-silence' }, { type: 'engine-listen' }, timer('listen', LISTEN_TIMEOUT_MS)]);
+    expect(step(settled, { type: 'listen', from: 'companion' }).effects).toEqual([{ type: 'engine-silence' }, { type: 'engine-listen', carry: false }, timer('listen', LISTEN_TIMEOUT_MS)]);
   });
 
   it('stops her voice and the chat turn on cancel (her Stop button), without listening', () => {
@@ -358,6 +359,13 @@ describe('what does not depend on the phase', () => {
     expect(step(at('ready', { problem: 'not-heard' }), { type: 'engine-ready' }).problem).toBe('not-heard');
   });
 
+  it('clears a problem for a test only when the test starts, in ready', () => {
+    expect(step(at('ready', { problem: 'microphone' }), { type: 'test' }).problem).toBeNull();
+    expect(step(at('failed', { problem: 'process' }), { type: 'test' })).toMatchObject({ phase: 'failed', problem: 'process' });
+    expect(step(at('needs-models', { problem: 'download' }), { type: 'test' }).problem).toBe('download');
+    expect(step(at('ready', { problem: 'microphone', shown: false }), { type: 'test' }).problem).toBe('microphone');
+  });
+
   it('lets only the passing notes clear themselves', () => {
     expect(step(at('ready', { problem: 'not-heard' }), { type: 'notice-expired' }).problem).toBeNull();
     expect(step(at('ready', { problem: 'busy' }), { type: 'notice-expired' }).problem).toBeNull();
@@ -374,5 +382,275 @@ describe('what does not depend on the phase', () => {
   it('knows whether the models are there, in every phase', () => {
     expect(step(at('ready'), { type: 'models', ready: false }).machine.modelsReady).toBe(false);
     expect(step(at('off', { modelsReady: false }), { type: 'models', ready: true }).machine.modelsReady).toBe(true);
+  });
+});
+
+const WAKE_ON = { wake: true, wakeModel: true } as const;
+const watches = (effects: readonly Effect[]) => effects.filter((e) => e.type === 'engine-watch');
+
+describe('what the microphone is for', () => {
+  it('is closed by default in every phase, so nothing opens it that the person did not switch on', () => {
+    const all: VoicePhase[] = ['off', 'needs-models', 'starting', 'ready', 'listening', 'hearing', 'transcribing', 'speaking', 'failed'];
+    expect(initialMachine(1, true)).toMatchObject({ interrupt: false, wake: false });
+    for (const phase of all) expect(microphoneUse(at(phase, phase === 'speaking' ? { reply: { ...idle, saying: true } } : {})), phase).toBe(phase === 'listening' || phase === 'hearing' ? 'utterance' : 'none');
+  });
+
+  it('is the wake word only while she is ready and every condition holds', () => {
+    expect(microphoneUse(at('ready', WAKE_ON))).toBe('wake-word');
+    const broken: Partial<Machine>[] = [{ wake: false }, { wakeModel: false }, { shown: false }, { chatBusy: true }, { wakePaused: true }, { contextPaused: true }, { wakeFailed: 'spotter' }];
+    for (const patch of broken) expect(microphoneUse(at('ready', { ...WAKE_ON, ...patch })), JSON.stringify(patch)).toBe('none');
+    for (const phase of ['off', 'needs-models', 'starting', 'transcribing', 'failed'] as const) expect(microphoneUse(at(phase, WAKE_ON)), phase).toBe('none');
+  });
+
+  it('is interruption only while she is saying a reply, the switch is on and her page could open the microphone', () => {
+    expect(microphoneUse(speaking({ saying: true }, { interrupt: true }))).toBe('interrupt');
+    expect(microphoneUse(speaking({ saying: false }, { interrupt: true }))).toBe('none');
+    expect(microphoneUse(speaking({ saying: true }, { interrupt: false }))).toBe('none');
+    expect(microphoneUse(speaking({ saying: true, deaf: true }, { interrupt: true }))).toBe('none');
+  });
+
+  it('is the test while one runs in ready, and the test beats the wake word', () => {
+    expect(microphoneUse(at('ready', { ...WAKE_ON, testing: true }))).toBe('test');
+  });
+
+  it('remembers what opened a listen while the microphone is open for it, so the tray and the banner can say why', () => {
+    const woken = step(at('ready', WAKE_ON), { type: 'wake-heard' }).machine;
+    const interrupted = step(speaking({ saying: true }, { interrupt: true }), { type: 'barge-in' }).machine;
+    const pressed = step(at('ready', WAKE_ON), { type: 'listen', from: 'world' }).machine;
+    expect([listenCause(woken), listenCause(interrupted), listenCause(pressed)]).toEqual(['wake-word', 'interrupt', 'press']);
+    expect(listenCause(step(woken, { type: 'speech-start' }).machine)).toBe('wake-word');
+    expect(listenCause(step(woken, { type: 'speech-start' }, { type: 'speech-end' }).machine)).toBeNull();
+    expect(listenCause(at('ready', WAKE_ON))).toBeNull();
+    const tooltip = (m: Machine) => trayTooltip({ microphone: microphoneUse(m), startedBy: listenCause(m) });
+    expect([tooltip(woken), tooltip(interrupted), tooltip(pressed)]).toEqual(['ORCA: Listening because you said “Hey Orca”', 'ORCA: Listening because you spoke over her', 'ORCA']);
+  });
+});
+
+describe('the watch follows the microphone, in one place', () => {
+  it('starts the wake-word watch when she becomes ready, and stops it when she listens', () => {
+    const up = step(at('starting', WAKE_ON), { type: 'engine-ready' });
+    expect(watches(up.effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+    const heard = step(up.machine, { type: 'listen', from: 'companion' });
+    expect(heard.effects.at(-1)).toEqual({ type: 'engine-watch', use: null });
+  });
+
+  it('starts it when the switch, the model, her window or a resume makes it true, and stops it when they stop', () => {
+    const off = at('ready', { wake: false, wakeModel: false, shown: false });
+    const on = step(off, { type: 'set-wake', on: true }, { type: 'wake-model', ready: true });
+    expect(watches(on.effects)).toEqual([]);
+    const shown = step(on.machine, { type: 'window', shown: true });
+    expect(watches(shown.effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+    expect(watches(step(shown.machine, { type: 'wake-paused', paused: true }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    const paused = step(shown.machine, { type: 'wake-paused', paused: true }).machine;
+    expect(watches(step(paused, { type: 'wake-paused', paused: false }).effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+    expect(watches(step(shown.machine, { type: 'context-paused', paused: true }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(watches(step(shown.machine, { type: 'window', shown: false }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(watches(step(shown.machine, { type: 'set-wake', on: false }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(watches(step(shown.machine, { type: 'disable' }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+  });
+
+  it('adds no watch when the microphone use did not move', () => {
+    expect(watches(effectsOf(at('ready', WAKE_ON), { type: 'rate', rate: 1.2 }))).toEqual([]);
+    expect(watches(effectsOf(at('ready'), { type: 'set-wake', on: false }))).toEqual([]);
+    expect(watches(effectsOf(at('ready', WAKE_ON), { type: 'set-interrupt', on: true }))).toEqual([]);
+  });
+
+  it('watches for interruption once her voice has begun, and stops when her turn ends', () => {
+    const quiet = speaking({ saying: false }, { interrupt: true });
+    const begun = step(quiet, { type: 'chat-streaming', text: 'Hello there. And more.' });
+    expect(watches(begun.effects)).toEqual([{ type: 'engine-watch', use: 'interrupt' }]);
+    expect(watches(step(begun.machine, { type: 'cancel' }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(watches(step(begun.machine, { type: 'set-interrupt', on: false }).effects)).toEqual([{ type: 'engine-watch', use: null }]);
+  });
+
+  it('hands over from interruption to the wake word when her reply ends', () => {
+    const talking = speaking({ saying: true, turn: 'settled', unplayed: [1] }, { interrupt: true, ...WAKE_ON });
+    const done = step(talking, { type: 'played', utterance: 1 });
+    expect(done.phase).toBe('ready');
+    expect(watches(done.effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+  });
+});
+
+describe('interruption', () => {
+  const talking = (patch: Partial<Machine> = {}) => speaking({ saying: true, text: 'Hi. More', unplayed: [0], turn: 'running' }, { interrupt: true, ...patch });
+
+  it('stops her voice and her turn and listens, carrying the words that interrupted her', () => {
+    const { phase, effects } = step(talking({ chatBusy: true }), { type: 'barge-in' });
+    expect(phase).toBe('listening');
+    expect(effects).toEqual([{ type: 'engine-silence' }, { type: 'chat-stop' }, { type: 'engine-listen', carry: true }, timer('listen', LISTEN_TIMEOUT_MS), { type: 'engine-watch', use: null }]);
+  });
+
+  it('does the same as pressing the microphone, except for carrying the words', () => {
+    const pressed = step(talking(), { type: 'listen', from: 'companion' });
+    const spoken = step(talking(), { type: 'barge-in' });
+    expect(spoken.effects.filter((e) => e.type !== 'engine-listen')).toEqual(pressed.effects.filter((e) => e.type !== 'engine-listen'));
+    expect(pressed.effects.find((e) => e.type === 'engine-listen')).toEqual({ type: 'engine-listen', carry: false });
+  });
+
+  it('ignores a late report once the switch is off, her voice has stopped, or she is doing anything else', () => {
+    expect(step(talking({ interrupt: false }), { type: 'barge-in' })).toMatchObject({ phase: 'speaking', effects: [] });
+    expect(step(speaking({ saying: false }, { interrupt: true }), { type: 'barge-in' }).phase).toBe('speaking');
+    expect(step(speaking({ saying: true, deaf: true }, { interrupt: true }), { type: 'barge-in' }).phase).toBe('speaking');
+    for (const phase of ['ready', 'listening', 'hearing', 'transcribing', 'off', 'failed'] as const) expect(step(at(phase, { interrupt: true }), { type: 'barge-in' }).phase, phase).toBe(phase);
+  });
+
+  it('gives up listening for an interruption when her page could not open the microphone, for this reply only', () => {
+    const lost = step(talking(), { type: 'microphone-failed' });
+    expect(lost.phase).toBe('speaking');
+    expect(microphoneUse(lost.machine)).toBe('none');
+    expect(watches(lost.effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(step(lost.machine, { type: 'cancel' }).phase).toBe('ready');
+  });
+});
+
+describe('the wake word', () => {
+  it('listens as the microphone button does, from her page', () => {
+    const { phase, effects } = step(at('ready', WAKE_ON), { type: 'wake-heard' });
+    expect(phase).toBe('listening');
+    expect(effects).toEqual([{ type: 'engine-listen', carry: false }, timer('listen', LISTEN_TIMEOUT_MS), { type: 'engine-watch', use: null }]);
+  });
+
+  it('closes while she answers a typed message, so a hit cannot throw that reply away, and opens again when the turn ends', () => {
+    const typed = step(at('ready', WAKE_ON), { type: 'chat-thinking' });
+    expect(microphoneUse(typed.machine)).toBe('none');
+    expect(watches(typed.effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    const streaming = step(typed.machine, { type: 'chat-streaming', text: 'Here is a long answer you typed for. It goes on.' });
+    const late = step(streaming.machine, { type: 'wake-heard' });
+    expect(late).toMatchObject({ phase: 'ready', effects: [] });
+    const done = step(streaming.machine, { type: 'chat-settled', problem: null });
+    expect(microphoneUse(done.machine)).toBe('wake-word');
+    expect(watches(done.effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+  });
+
+  it('ignores a late hearing once it is paused, off, hidden, or she is busy', () => {
+    const late: Partial<Machine>[] = [{ wakePaused: true }, { contextPaused: true }, { wake: false }, { shown: false }, { wakeFailed: 'spotter' }, { testing: true }, { chatBusy: true }];
+    for (const patch of late) expect(step(at('ready', { ...WAKE_ON, ...patch }), { type: 'wake-heard' }).phase, JSON.stringify(patch)).toBe('ready');
+    for (const phase of ['listening', 'hearing', 'transcribing', 'off', 'failed', 'starting'] as const) expect(step(at(phase, WAKE_ON), { type: 'wake-heard' }).phase, phase).toBe(phase);
+    expect(step(speaking({ saying: true }, WAKE_ON), { type: 'wake-heard' }).phase).toBe('speaking');
+  });
+
+  it('switches itself off when the spotter cannot start or the microphone will not open, and says why in its own field', () => {
+    const spotter = step(at('ready', WAKE_ON), { type: 'watch-failed' });
+    expect(spotter).toMatchObject({ phase: 'ready', problem: null, machine: { wakeFailed: 'spotter' } });
+    expect(microphoneUse(spotter.machine)).toBe('none');
+    expect(watches(spotter.effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    const mic = step(at('ready', WAKE_ON), { type: 'microphone-failed' });
+    expect(mic).toMatchObject({ phase: 'ready', problem: null, machine: { wakeFailed: 'microphone' } });
+    expect(microphoneUse(mic.machine)).toBe('none');
+  });
+
+  it('keeps the failure through presses that have nothing to do with it', () => {
+    const failed = step(at('ready', WAKE_ON), { type: 'watch-failed' }).machine;
+    const pressed = step(failed, { type: 'listen', from: 'companion' }, { type: 'cancel' }, { type: 'test' }, { type: 'test-end' }, { type: 'listen', from: 'world' }, { type: 'heard-nothing' });
+    expect(pressed.machine.wakeFailed).toBe('spotter');
+    expect(microphoneUse(pressed.machine)).toBe('none');
+  });
+
+  it('revives the wake word when its switch, voice or the model is turned off and on, with no stale note left', () => {
+    for (const failure of [{ type: 'watch-failed' }, { type: 'microphone-failed' }] as const) {
+      const failed = step(at('ready', WAKE_ON), failure).machine;
+      const flipped = step(failed, { type: 'set-wake', on: false }, { type: 'set-wake', on: true });
+      expect(flipped).toMatchObject({ problem: null, machine: { wakeFailed: null } });
+      expect(microphoneUse(flipped.machine)).toBe('wake-word');
+      const cycled = step(failed, { type: 'disable' }, { type: 'enable' }, { type: 'engine-ready' });
+      expect(cycled).toMatchObject({ phase: 'ready', problem: null, machine: { wakeFailed: null } });
+      expect(microphoneUse(cycled.machine)).toBe('wake-word');
+      expect(watches(cycled.effects).at(-1)).toEqual({ type: 'engine-watch', use: 'wake-word' });
+      expect(microphoneUse(step(failed, { type: 'wake-model', ready: true }).machine)).toBe('wake-word');
+    }
+  });
+
+  it('drops the note from a press that could not open the microphone once the wake word opens it again', () => {
+    const failedPress = step(at('ready', { ...WAKE_ON, wakePaused: true }), { type: 'listen', from: 'companion' }, { type: 'microphone-failed' });
+    expect(failedPress.problem).toBe('microphone');
+    const reopened = [step(failedPress.machine, { type: 'wake-paused', paused: false }), step(at('ready', { wakeModel: true }), { type: 'listen', from: 'world' }, { type: 'microphone-failed' }, { type: 'set-wake', on: true })];
+    for (const { machine, problem } of reopened) {
+      expect(microphoneUse(machine)).toBe('wake-word');
+      expect(problem).toBeNull();
+    }
+  });
+
+  it('keeps that note while the microphone stays closed', () => {
+    const failedPress = step(at('ready', { ...WAKE_ON, wakePaused: true }), { type: 'listen', from: 'companion' }, { type: 'microphone-failed' });
+    expect(step(failedPress.machine, { type: 'set-wake', on: false }, { type: 'context-paused', paused: true }).problem).toBe('microphone');
+  });
+
+  const STOPS: Event[] = [{ type: 'wake-paused', paused: true }, { type: 'set-wake', on: false }, { type: 'context-paused', paused: true }];
+  const LATER: Event[][] = [[], [{ type: 'speech-start' }], [{ type: 'speech-start' }, { type: 'speech-end' }]];
+
+  it('ends a listen it opened when it is paused or turned off or context is paused, and sends nothing heard in it', () => {
+    for (const stop of STOPS)
+      for (const later of LATER) {
+        const heard = step(at('ready', WAKE_ON), { type: 'wake-heard' }, ...later).machine;
+        const stopped = step(heard, stop);
+        const what = JSON.stringify({ stop, phase: heard.phase });
+        expect(stopped.phase, what).toBe('ready');
+        expect(stopped.effects, what).toContainEqual({ type: 'engine-abort' });
+        expect(microphoneUse(stopped.machine), what).toBe('none');
+        expect(types(step(stopped.machine, { type: 'transcript', text: 'something private said on a phone call' }).effects), what).not.toContain('chat-send');
+      }
+  });
+
+  it('leaves a listen the person pressed for, or one opened by speaking over her, to go on', () => {
+    const pressed = step(at('ready', WAKE_ON), { type: 'listen', from: 'world' }).machine;
+    const interrupted = step(speaking({ saying: true, unplayed: [0] }, { ...WAKE_ON, interrupt: true }), { type: 'barge-in' }).machine;
+    for (const stop of STOPS)
+      for (const listen of [pressed, interrupted]) {
+        const after = step(listen, stop, { type: 'transcript', text: 'hello' });
+        expect(types(after.effects), JSON.stringify(stop)).toContain('chat-send');
+      }
+  });
+
+  it('ignores a spotter failure that arrives when nothing watches for the wake word', () => {
+    expect(step(at('ready'), { type: 'watch-failed' })).toMatchObject({ phase: 'ready', problem: null });
+    expect(step(at('listening'), { type: 'watch-failed' }).phase).toBe('listening');
+  });
+});
+
+describe('the microphone test', () => {
+  it('opens the microphone for a few seconds in ready, and closes it when the timer ends, she listens, or her window goes', () => {
+    const start = step(at('ready'), { type: 'test' });
+    expect(microphoneUse(start.machine)).toBe('test');
+    expect(start.effects).toEqual([timer('test', TEST_MS)]);
+    expect(step(start.machine, { type: 'test-end' })).toMatchObject({ effects: [timer('test', null)] });
+    expect(microphoneUse(step(start.machine, { type: 'test-end' }).machine)).toBe('none');
+    const pressed = step(start.machine, { type: 'listen', from: 'companion' });
+    expect(pressed.effects).toContainEqual(timer('test', null));
+    expect(pressed.machine.testing).toBe(false);
+    expect(microphoneUse(step(start.machine, { type: 'window', shown: false }).machine)).toBe('none');
+    expect(microphoneUse(step(start.machine, { type: 'companion-away' }).machine)).toBe('none');
+    expect(microphoneUse(step(start.machine, { type: 'disable' }).machine)).toBe('none');
+  });
+
+  it('does nothing unless she is ready and shown', () => {
+    for (const phase of ['off', 'needs-models', 'starting', 'listening', 'hearing', 'transcribing', 'failed'] as const) expect(step(at(phase), { type: 'test' }).machine.testing, phase).toBe(false);
+    expect(step(speaking(), { type: 'test' }).phase).toBe('speaking');
+    expect(step(at('ready', { shown: false }), { type: 'test' }).machine.testing).toBe(false);
+  });
+
+  it('pauses the wake word while it runs, then hands the microphone back', () => {
+    const start = step(at('ready', WAKE_ON), { type: 'test' });
+    expect(watches(start.effects)).toEqual([{ type: 'engine-watch', use: null }]);
+    expect(watches(step(start.machine, { type: 'test-end' }).effects)).toEqual([{ type: 'engine-watch', use: 'wake-word' }]);
+  });
+
+  it('ends with the microphone note when her page cannot open it, and ignores a late end', () => {
+    expect(step(step(at('ready'), { type: 'test' }).machine, { type: 'microphone-failed' })).toMatchObject({ phase: 'ready', problem: 'microphone', machine: { testing: false } });
+    expect(step(at('ready'), { type: 'test-end' })).toMatchObject({ phase: 'ready', effects: [] });
+  });
+});
+
+describe('the switches', () => {
+  it('start off, and each only sets its own field', () => {
+    const m = initialMachine(1, true);
+    expect([m.interrupt, m.wake, m.wakePaused, m.contextPaused, m.wakeFailed, m.testing]).toEqual([false, false, false, false, null, false]);
+    expect(step(at('off'), { type: 'set-interrupt', on: true }).machine).toMatchObject({ phase: 'off', interrupt: true, wake: false });
+    expect(step(at('off'), { type: 'set-wake', on: true }).machine).toMatchObject({ phase: 'off', interrupt: false, wake: true });
+  });
+
+  it('keep their values across every phase change', () => {
+    const configured = at('ready', { interrupt: true, wake: true, wakeModel: true, wakePaused: true });
+    const after = step(configured, { type: 'listen', from: 'companion' }, { type: 'cancel' }).machine;
+    expect(after).toMatchObject({ interrupt: true, wake: true, wakeModel: true, wakePaused: true });
   });
 });

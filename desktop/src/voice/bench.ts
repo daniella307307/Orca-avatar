@@ -211,16 +211,19 @@ export function scriptedSubjects(): Subject[] {
         },
         listenFailed: () => undefined,
         speakFailed: () => undefined,
+        bargeIn: () => undefined,
+        wakeHeard: () => undefined,
+        watchFailed: () => undefined,
       },
     );
     return {
       window(frame) {
-        engine.listen();
+        engine.listen(false);
         return timedSync(() => engine.accept(frame));
       },
       async decode(samples) {
         sink = { audio: 0 };
-        engine.listen();
+        engine.listen(false);
         const done = new Promise<void>((resolve) => (waiting = resolve));
         for (let at = 0; at + VOICE_FRAME <= samples.length; at += VOICE_FRAME) engine.accept(samples.subarray(at, at + VOICE_FRAME));
         engine.accept(new Float32Array(VOICE_FRAME * 16));

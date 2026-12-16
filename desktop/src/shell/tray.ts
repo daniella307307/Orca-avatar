@@ -1,7 +1,8 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { MODE_LABELS, MODES, type Mode } from '../../../src/context/model';
 import { FOCUS_CHOICES, focusChoiceLabel, focusLabel, type FocusState } from '../../../src/focus/model';
-import type { VoicePhase } from '../../../src/platform/contract';
+import type { VoiceStatus } from '../../../src/platform/contract';
+import { trayTooltip } from '../../../src/voice/labels';
 import { voiceTrayItems, type VoiceTrayActions } from '../voice/trayItems';
 import type { Autostart } from './autostart';
 
@@ -21,7 +22,7 @@ export interface ShortcutItems {
 }
 
 export interface VoiceItems extends VoiceTrayActions {
-  phase(): VoicePhase;
+  status(): VoiceStatus;
 }
 
 export interface ModeItems {
@@ -157,7 +158,7 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
       ]),
       focusMenu,
       { label: 'Privacy and memory…', click: privacy.openPanel },
-      ...voiceTrayItems(voice.phase(), voice),
+      ...voiceTrayItems(voice.status(), voice).map(({ label, click, enabled }): MenuItemConstructorOptions => ({ label, click, ...(enabled === false ? { enabled } : {}) })),
       login,
       {
         label: shortcut.available ? 'Set up a keyboard shortcut…' : 'Set up a keyboard shortcut… (installed app only)',
@@ -169,6 +170,7 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
       { label: 'Quit', click: quit },
     ];
     const content = JSON.stringify(template, (_key, value: unknown) => (typeof value === 'function' ? undefined : value));
+    tray.setToolTip(trayTooltip(voice.status()));
     if (!always && content === drawn) return;
     drawn = content;
     tray.setContextMenu(Menu.buildFromTemplate(template));

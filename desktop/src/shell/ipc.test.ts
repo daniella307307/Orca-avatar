@@ -136,6 +136,14 @@ describe('voice, as the pages may reach it', () => {
     microphoneFailed: () => void calls.push('microphone failed'),
     audio: (frame: unknown) => void calls.push(`audio ${String(frame)}`),
     played: (u: unknown) => void calls.push(`played ${String(u)}`),
+    setInterrupt: (on: boolean) => void calls.push(`interrupt ${on}`),
+    setWake: (on: boolean) => void calls.push(`wake ${on}`),
+    pauseWake: (paused: boolean) => void calls.push(`pause wake ${paused}`),
+    downloadWake: async () => void calls.push('download wake'),
+    chooseInput: (device: unknown) => void calls.push(`input ${JSON.stringify(device)}`),
+    test: () => void calls.push('test'),
+    devices: (list: unknown) => void calls.push(`devices ${JSON.stringify(list)}`),
+    level: (level: unknown) => void calls.push(`level ${String(level)}`),
   } as unknown as IpcDeps['voice'];
   const opened: string[] = [];
   const companion = { owns: (s: unknown) => s === her, setExpanded: () => undefined, setShown: (shown: boolean) => void calls.push(`companion ${shown ? 'shown' : 'hidden'}`) } as unknown as IpcDeps['companion'];
@@ -194,6 +202,31 @@ describe('voice, as the pages may reach it', () => {
     send('orca:voice-audio', her, 'frame');
     send('orca:voice-played', her, 3);
     expect(calls).toEqual(['audio frame', 'played 3']);
+  });
+
+  it('takes the new switches, the keyword download, the device choice and the test from any page of ours, and a switch only for a real true or false', async () => {
+    setup();
+    await invokeFrom('orca:voice-set-interrupt', world, APP, true);
+    await invokeFrom('orca:voice-set-wake', world, APP, true);
+    await invokeFrom('orca:voice-pause-wake', world, APP, true);
+    await invokeFrom('orca:voice-download-wake', world, APP);
+    await invokeFrom('orca:voice-cancel-wake-download', world, APP);
+    await invokeFrom('orca:voice-choose-input', world, APP, { id: 'a', label: 'Mic' });
+    await invokeFrom('orca:voice-test', world, APP);
+    expect(calls.splice(0)).toEqual(['interrupt true', 'wake true', 'pause wake true', 'download wake', 'cancel download', 'input {"id":"a","label":"Mic"}', 'test']);
+    for (const channel of ['orca:voice-set-interrupt', 'orca:voice-set-wake', 'orca:voice-pause-wake']) for (const odd of ['true', 1, null, undefined, {}]) await invokeFrom(channel, world, APP, odd);
+    expect(calls).toEqual([]);
+  });
+
+  it('hears the device list and the level from her page only', () => {
+    setup();
+    const send = (channel: string, from: unknown, payload: unknown) => listeners.get(channel)!({ senderFrame: { url: APP }, sender: from }, payload);
+    send('orca:voice-devices', world, [{ id: 'a', label: 'x' }]);
+    send('orca:voice-level', world, 0.5);
+    expect(calls).toEqual([]);
+    send('orca:voice-devices', her, [{ id: 'a', label: 'x' }]);
+    send('orca:voice-level', her, 0.5);
+    expect(calls).toEqual(['devices [{"id":"a","label":"x"}]', 'level 0.5']);
   });
 
   it('refuses every voice call from a page that is not ours', async () => {

@@ -24,6 +24,9 @@ export function createWorker({ post, create = createSpeechEngine, log = console 
     chunk: (chunk) => post({ type: 'chunk', ...chunk }),
     listenFailed: (text) => post({ type: 'error', stage: 'listen', message: text }),
     speakFailed: (utterance, text) => post({ type: 'error', stage: 'speak', utterance, message: text }),
+    bargeIn: () => post({ type: 'barge-in' }),
+    wakeHeard: () => post({ type: 'wake-heard' }),
+    watchFailed: (text) => post({ type: 'error', stage: 'watch', message: text }),
   };
 
   async function start(config: EngineConfig): Promise<void> {
@@ -56,7 +59,9 @@ export function createWorker({ post, create = createSpeechEngine, log = console 
       if (!engine) return;
       switch (command.type) {
         case 'listen':
-          return engine.listen();
+          return engine.listen(command.carry);
+        case 'watch':
+          return engine.watch(command.use, command.wake);
         case 'audio':
           return engine.accept(command.samples);
         case 'finish':

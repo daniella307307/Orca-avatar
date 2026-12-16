@@ -14,7 +14,7 @@ describe('platform detection', () => {
   it('is the desktop platform when the preload bridge exists, and forwards to it', async () => {
     const info: AppInfo = { name: 'ORCA', version: '1.2.3', electron: '45.0.0', packaged: true };
     const status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' };
-    const voice: VoiceStatus = { enabled: false, phase: 'off', problem: null, models: [], rate: 1, saying: false };
+    const voice: VoiceStatus = { enabled: false, phase: 'off', problem: null, models: [], rate: 1, saying: false, microphone: 'none', startedBy: null, interrupt: false, wake: { on: false, paused: false, contextPaused: false, failed: null, model: null }, unsaved: { interrupt: false, wake: false, wakePaused: false }, input: { chosen: null, devices: [] } };
     const bridge: OrcaBridge = {
       appInfo: async () => info,
       storage: createReplica({ revision: 0, entries: { 'orca.me.v1': '{}' } }, () => undefined),
@@ -54,6 +54,16 @@ describe('platform detection', () => {
         cancel: async () => undefined,
         microphoneFailed: async () => undefined,
         setRate: async () => undefined,
+        setInterrupt: async () => undefined,
+        setWake: async () => undefined,
+        pauseWake: async () => undefined,
+        downloadWake: async () => undefined,
+        cancelWakeDownload: async () => undefined,
+        chooseInput: async () => undefined,
+        testMicrophone: async () => undefined,
+        reportDevices: () => undefined,
+        reportLevel: () => undefined,
+        onLevel: () => () => undefined,
         pushAudio: () => undefined,
         played: () => undefined,
         onChange: () => () => undefined,

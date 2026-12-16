@@ -7,12 +7,13 @@ export const FILE_KEYS = {
   whisper: ['encoder', 'decoder', 'tokens'],
   kokoro: ['model', 'voices', 'tokens', 'lexicon'],
   kitten: ['model', 'voices', 'tokens', 'lexicon'],
+  kws: ['encoder', 'decoder', 'joiner', 'tokens', 'keywords'],
 } as const;
 
 export type Family = keyof typeof FILE_KEYS;
 export type FamilyFiles = { readonly [F in Family]: (typeof FILE_KEYS)[F][number] };
 
-export const ROLE_OF: Readonly<Record<Family, VoiceRole>> = { silero: 'vad', moonshine: 'stt', whisper: 'stt', kokoro: 'tts', kitten: 'tts' };
+export const ROLE_OF: Readonly<Record<Family, VoiceRole>> = { silero: 'vad', moonshine: 'stt', whisper: 'stt', kokoro: 'tts', kitten: 'tts', kws: 'wake' };
 
 interface Download {
   readonly url: string;
@@ -35,6 +36,8 @@ interface EntryBase extends Download {
   readonly companions: readonly ExtraFile[];
   /** The voice a speech model uses, by its number in the model's voices file. */
   readonly speaker?: number;
+  /** For a keyword spotter: the text of its keywords file, which the store writes into the model's folder. Never sent to the speech process. */
+  readonly keywords?: string;
 }
 
 /** One model. `files` are paths inside its folder, relative, and every one must exist once it is installed. */
@@ -42,7 +45,7 @@ export type ModelEntry = { readonly [F in Family]: EntryBase & { readonly family
 
 export interface Catalog {
   readonly models: readonly ModelEntry[];
-  readonly selection: Readonly<Record<VoiceRole, string>>;
+  readonly selection: Readonly<Record<Exclude<VoiceRole, 'wake'>, string>> & { readonly wake?: string };
 }
 
 export const roleOf = (entry: ModelEntry): VoiceRole => ROLE_OF[entry.family];
@@ -57,6 +60,8 @@ export interface ResolvedModels {
   readonly stt: Extract<ResolvedModel, { readonly family: 'moonshine' | 'whisper' }>;
   readonly tts: Extract<ResolvedModel, { readonly family: 'kokoro' | 'kitten' }>;
 }
+
+export type ResolvedWake = Extract<ResolvedModel, { readonly family: 'kws' }>;
 
 export const resolveModel = (entry: ModelEntry, dir: string): ResolvedModel =>
   ({
@@ -163,11 +168,39 @@ export const MODELS: readonly ModelEntry[] = [
     files: { model: 'model.int8.onnx', voices: 'voices.bin', tokens: 'tokens.txt', lexicon: LEXICON_EN_US.file },
     speaker: 0,
   },
+  {
+    id: 'kws-gigaspeech-en',
+    family: 'kws',
+    name: 'Hey Orca keyword spotter (English)',
+    purpose: 'Hears the phrase "Hey Orca" while she is ready, and nothing else',
+    url: `${RELEASES}/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2`,
+    bytes: 15_667_804,
+    sha256: '2e6ac2577310bfa2f4b6b5fab0478b868c9d0b2cb2c51b3e13b50581b588864d',
+    licence: 'Apache-2.0',
+    archive: 'tar.bz2',
+    companions: [],
+    files: { encoder: 'encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx', decoder: 'decoder-epoch-12-avg-2-chunk-16-left-64.onnx', joiner: 'joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx', tokens: 'tokens.txt', keywords: 'orca-keywords.txt' },
+    keywords: '▁HE Y ▁OR CA :1.0 #0.25 @HEY_ORCA\n',
+  },
 ];
 
-export const DEFAULT_SELECTION: Catalog['selection'] = { vad: 'silero-vad', stt: 'moonshine-tiny-en', tts: 'kokoro-en' };
+export const DEFAULT_SELECTION: Catalog['selection'] = { vad: 'silero-vad', stt: 'moonshine-tiny-en', tts: 'kokoro-en', wake: 'kws-gigaspeech-en' };
 
 export const DEFAULT_CATALOG: Catalog = { models: MODELS, selection: DEFAULT_SELECTION };
+
+export interface WakeChoice {
+  readonly entry: ModelEntry;
+  readonly selectable: boolean;
+}
+
+export function selectedWake(catalog: Catalog, { allowUnverified = false }: { allowUnverified?: boolean } = {}): WakeChoice | null {
+  const id = catalog.selection.wake;
+  if (id === undefined) return null;
+  const entry = catalog.models.find((m) => m.id === id);
+  if (!entry) throw new Error(`the wake model "${id}" is not in the catalogue`);
+  if (roleOf(entry) !== 'wake') throw new Error(`"${entry.id}" is not a keyword spotter`);
+  return { entry, selectable: allowUnverified || [entry, ...entry.companions].every((d) => d.sha256 !== null) };
+}
 
 /** The model chosen for each role, or an error naming what is wrong with the selection. */
 export function selected(catalog: Catalog, { allowUnverified = false }: { allowUnverified?: boolean } = {}): readonly ModelEntry[] {
@@ -223,6 +256,7 @@ export function parseCatalog(raw: unknown): Catalog {
       return { file: inside(c['file'], `${at}.companions[${j}].file`), url: web(c['url'], `${at}.companions[${j}].url`), bytes: size(c['bytes'], `${at}.companions[${j}].bytes`), sha256: digest(c['sha256'], `${at}.companions[${j}].sha256`), licence: text(c['licence'], `${at}.companions[${j}].licence`) };
     });
     const speaker = item['speaker'];
+    const keywords = family === 'kws' ? text(item['keywords'], `${at}.keywords`) : undefined;
     return {
       id: text(item['id'], `${at}.id`),
       family,
@@ -236,11 +270,16 @@ export function parseCatalog(raw: unknown): Catalog {
       companions,
       files: Object.fromEntries(keys.map((k) => [k, inside(given[k], `${at}.files.${k}`)])),
       ...(typeof speaker === 'number' && Number.isInteger(speaker) ? { speaker } : {}),
+      ...(keywords === undefined ? {} : { keywords }),
     } as unknown as ModelEntry;
   });
   const choice = raw['selection'];
-  const catalog: Catalog = { models, selection: { vad: text(choice['vad'], 'selection.vad'), stt: text(choice['stt'], 'selection.stt'), tts: text(choice['tts'], 'selection.tts') } };
+  const catalog: Catalog = {
+    models,
+    selection: { vad: text(choice['vad'], 'selection.vad'), stt: text(choice['stt'], 'selection.stt'), tts: text(choice['tts'], 'selection.tts'), ...(choice['wake'] === undefined ? {} : { wake: text(choice['wake'], 'selection.wake') }) },
+  };
   selected(catalog, { allowUnverified: true });
+  selectedWake(catalog, { allowUnverified: true });
   return catalog;
 }
 

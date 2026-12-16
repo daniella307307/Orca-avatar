@@ -34,6 +34,7 @@
     "../src/context/extensions.ts",
     "../src/context/share.ts",
     "../src/context/memory.ts",
-    "../src/focus/model.ts"
+    "../src/focus/model.ts",
+    "../src/voice/labels.ts"
   ]
 }

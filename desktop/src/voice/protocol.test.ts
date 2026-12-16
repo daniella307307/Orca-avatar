@@ -12,9 +12,42 @@ const sherpa = {
   tts: { family: 'kokoro', files: { model: '/m/k.onnx', voices: '/m/v.bin', tokens: '/m/t.txt', lexicon: '/m/l.txt' }, speaker: 3 },
 };
 
+const wake = { model: { family: 'kws', files: { encoder: '/m/e.onnx', decoder: '/m/d.onnx', joiner: '/m/j.onnx', tokens: '/m/t.txt', keywords: '/m/k.txt' } }, threads: 1 };
+
+describe('watching and carrying, as the process accepts them', () => {
+  it('takes a watch for interruption with no model, and a watch for the wake word with its files', () => {
+    expect(parseToWorker({ type: 'watch', use: 'interrupt' })).toEqual({ type: 'watch', use: 'interrupt', wake: null });
+    expect(parseToWorker({ type: 'watch', use: null })).toEqual({ type: 'watch', use: null, wake: null });
+    expect(parseToWorker({ type: 'watch', use: 'wake-word', wake })).toEqual({ type: 'watch', use: 'wake-word', wake });
+  });
+
+  it('drops a model that comes with an interruption watch, and refuses a wake-word watch without one, or with a bad one', () => {
+    expect(parseToWorker({ type: 'watch', use: 'interrupt', wake })).toEqual({ type: 'watch', use: 'interrupt', wake: null });
+    expect(() => parseToWorker({ type: 'watch', use: 'wake-word' })).toThrow(ProtocolError);
+    expect(() => parseToWorker({ type: 'watch', use: 'wake-word', wake: { ...wake, threads: 0 } })).toThrow(/threads/);
+    expect(() => parseToWorker({ type: 'watch', use: 'wake-word', wake: { ...wake, model: { family: 'kws', files: { ...wake.model.files, joiner: 'relative' } } } })).toThrow(/absolute/);
+    expect(() => parseToWorker({ type: 'watch', use: 'wake-word', wake: { ...wake, model: { family: 'kws', files: { encoder: '/m/e' } } } })).toThrow(/files must name exactly/);
+    expect(() => parseToWorker({ type: 'watch', use: 'wake-word', wake: { ...wake, model: { family: 'silero', files: { model: '/m/v' } } } })).toThrow(/family/);
+    expect(() => parseToWorker({ type: 'watch', use: 'everything' })).toThrow(ProtocolError);
+    expect(() => parseToWorker({ type: 'watch' })).toThrow(ProtocolError);
+  });
+
+  it('carries only for an exact true', () => {
+    expect(parseToWorker({ type: 'listen', carry: true })).toEqual({ type: 'listen', carry: true });
+    for (const odd of ['true', 1, {}, null]) expect(parseToWorker({ type: 'listen', carry: odd })).toEqual({ type: 'listen', carry: false });
+  });
+
+  it('reads what the process says about them, and no URL, text or audio rides along', () => {
+    expect(parseFromWorker({ type: 'barge-in', samples: new Float32Array(3) })).toEqual({ type: 'barge-in' });
+    expect(parseFromWorker({ type: 'wake-heard', text: 'hey orca' })).toEqual({ type: 'wake-heard' });
+    expect(parseFromWorker({ type: 'error', stage: 'watch', message: 'no token' })).toEqual({ type: 'error', stage: 'watch', message: 'no token' });
+    expect(() => parseFromWorker({ type: 'error', stage: 'elsewhere', message: 'x' })).toThrow(ProtocolError);
+  });
+});
+
 describe('what the speech process accepts from main', () => {
   it('takes every command in its right shape', () => {
-    expect(parseToWorker({ type: 'listen' })).toEqual({ type: 'listen' });
+    expect(parseToWorker({ type: 'listen' })).toEqual({ type: 'listen', carry: false });
     expect(parseToWorker({ type: 'finish' })).toEqual({ type: 'finish' });
     expect(parseToWorker({ type: 'abort' })).toEqual({ type: 'abort' });
     expect(parseToWorker({ type: 'silence' })).toEqual({ type: 'silence' });
@@ -26,7 +59,7 @@ describe('what the speech process accepts from main', () => {
   });
 
   it('keeps only the fields it knows, so an extra one cannot ride along', () => {
-    expect(parseToWorker({ type: 'listen', exec: 'rm -rf /' })).toEqual({ type: 'listen' });
+    expect(parseToWorker({ type: 'listen', exec: 'rm -rf /' })).toEqual({ type: 'listen', carry: false });
     expect(parseToWorker({ type: 'speak', utterance: 1, text: 'a', speed: 1, url: 'http://x' })).toEqual({ type: 'speak', utterance: 1, text: 'a', speed: 1 });
   });
 

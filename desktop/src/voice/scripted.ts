@@ -1,9 +1,11 @@
 import type { EngineEvents, SpeechEngine } from './engine';
-import type { EngineConfig } from './protocol';
+import type { EngineConfig, WatchUse } from './protocol';
+import { createInterruptWatch } from './watch';
 
 export const SPEECH_RMS = 0.02;
 export const START_FRAMES = 3;
 export const END_FRAMES = 12;
+export const WAKE_FRAMES = 10;
 
 export const SCRIPTED_RATE = 24_000;
 export const MS_PER_CHARACTER = 30;
@@ -32,6 +34,10 @@ export function createScriptedEngine(config: Extract<EngineConfig, { kind: 'scri
   let told = 0;
   let speechRun = 0;
   let queue: Promise<void> = Promise.resolve();
+  let watching: WatchUse | null = null;
+  let wakeRun = 0;
+  const interrupt = createInterruptWatch();
+  let carried: readonly Float32Array[] = [];
 
   const said = () => config.transcripts[told++ % config.transcripts.length]!;
 
@@ -41,15 +47,42 @@ export function createScriptedEngine(config: Extract<EngineConfig, { kind: 'scri
     events.transcript(heard ? said() : '');
   }
 
-  return {
-    listen() {
+  function watched(frame: Float32Array): void {
+    if (watching === 'interrupt') {
+      if (interrupt.push(frame, (f) => rms(f) >= SPEECH_RMS)) {
+        carried = interrupt.lastFrames();
+        watching = null;
+        events.bargeIn();
+      }
+      return;
+    }
+    wakeRun = rms(frame) >= SPEECH_RMS ? wakeRun + 1 : 0;
+    if (wakeRun >= WAKE_FRAMES) {
+      watching = null;
+      events.wakeHeard();
+    }
+  }
+
+  const engine: SpeechEngine = {
+    listen(carry) {
+      const frames = carry ? carried : [];
+      watching = null;
+      interrupt.clear();
+      carried = [];
       listening = true;
       loud = 0;
       quiet = 0;
       speaking = false;
+      for (const frame of frames) engine.accept(frame);
+    },
+    watch(use) {
+      watching = use;
+      wakeRun = 0;
+      interrupt.clear();
+      carried = [];
     },
     accept(frame) {
-      if (!listening) return;
+      if (!listening) return watching === null ? undefined : watched(frame);
       if (rms(frame) >= SPEECH_RMS) {
         quiet = 0;
         if (!speaking && ++loud >= START_FRAMES) {
@@ -67,6 +100,7 @@ export function createScriptedEngine(config: Extract<EngineConfig, { kind: 'scri
     abort() {
       listening = false;
       speaking = false;
+      carried = [];
     },
     speak(utterance, text, speed) {
       const mine = speechRun;
@@ -86,4 +120,5 @@ export function createScriptedEngine(config: Extract<EngineConfig, { kind: 'scri
       speechRun++;
     },
   };
+  return engine;
 }

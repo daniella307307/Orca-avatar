@@ -1,6 +1,6 @@
-import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceSpeech, type VoiceStatus } from '../../../src/platform/contract';
+import { VOICE_FRAME, type ChatEvent, type ChatSendResult, type OrcaWindow, type VoiceDevice, type VoiceSpeech, type VoiceStatus, type VoiceUnsaved } from '../../../src/platform/contract';
 import type { ModelStore } from './store';
-import { initialMachine, isSaying, reduce, type Effect, type Event, type Machine } from './machine';
+import { initialMachine, isSaying, listenCause, microphoneUse, reduce, type Effect, type Event, type Machine } from './machine';
 import { parseFromWorker, type EngineConfig, type ToWorker } from './protocol';
 
 export interface VoiceProcess {
@@ -18,6 +18,14 @@ export interface VoiceSettings {
   setEnabled(enabled: boolean): void;
   rate(): number;
   setRate(rate: number): void;
+  interrupt(): boolean;
+  setInterrupt(on: boolean): void;
+  wake(): boolean;
+  setWake(on: boolean): void;
+  wakePaused(): boolean;
+  setWakePaused(paused: boolean): void;
+  input(): VoiceDevice | null;
+  setInput(device: VoiceDevice | null): void;
 }
 
 export interface VoiceDeps {
@@ -25,7 +33,10 @@ export interface VoiceDeps {
   readonly spawn: (events: ProcessEvents) => VoiceProcess;
   readonly engine: { readonly kind: 'scripted'; readonly transcripts: readonly string[] } | { readonly kind: 'sherpa'; readonly threads: number };
   readonly chat: { send(text: string, mode: { readonly spoken: true; readonly from: OrcaWindow }): ChatSendResult; stop(): void };
-  readonly companion: { speech(speech: VoiceSpeech): void };
+  readonly companion: { speech(speech: VoiceSpeech): void; shown(): boolean };
+  readonly contextPaused: () => boolean;
+  /** A number from 0 to 1, relayed to the windows while a microphone test runs. */
+  readonly level: (level: number) => void;
   readonly settings: VoiceSettings;
   readonly broadcast: (status: VoiceStatus) => void;
   readonly log?: Pick<Console, 'error' | 'info'>;
@@ -46,7 +57,19 @@ export interface Voice {
   /** Her page can no longer hold the microphone or play audio. Listening is cancelled and her voice silenced; a chat turn goes on as text. */
   companionAway(): void;
   setRate(raw: unknown): void;
-  /** One microphone frame from the companion. Dropped unless she is listening. */
+  setInterrupt(on: boolean): void;
+  setWake(on: boolean): void;
+  pauseWake(paused: boolean): void;
+  downloadWake(): Promise<void>;
+  chooseInput(raw: unknown): void;
+  /** Opens her microphone for a few seconds so the windows can show its level. Does nothing unless she is ready and shown. */
+  test(): void;
+  /** Her page's list of devices, as ids and labels. Dropped unless her page holds a microphone. */
+  devices(raw: unknown): void;
+  /** Her page's level for the last frame. Relayed only while a test runs. */
+  level(raw: unknown): void;
+  companionShown(shown: boolean): void;
+  contextPaused(paused: boolean): void;
   audio(frame: unknown): void;
   played(utterance: unknown): void;
   /** Every chat event, so she can speak the turn she started. */
@@ -60,15 +83,50 @@ const CLOSING_RATE = 24_000;
 
 export function createVoice(deps: VoiceDeps): Voice {
   const { store, settings, log = console } = deps;
-  let machine: Machine = initialMachine(settings.rate(), store.resolved() !== null);
+  const wakeReady = (): boolean => {
+    const model = store.wakeModel();
+    return model !== null && model.selectable && model.state === 'ready';
+  };
+  let machine: Machine = initialMachine(settings.rate(), store.resolved() !== null, {
+    interrupt: settings.interrupt(),
+    wake: settings.wake(),
+    wakePaused: settings.wakePaused(),
+    wakeModel: wakeReady(),
+    shown: deps.companion.shown(),
+    contextPaused: deps.contextPaused(),
+  });
   let proc: VoiceProcess | null = null;
-  const timers: Partial<Record<'listen' | 'notice', ReturnType<typeof setTimeout>>> = {};
+  let devices: readonly VoiceDevice[] = [];
+  const timers: Partial<Record<'listen' | 'notice' | 'test', ReturnType<typeof setTimeout>>> = {};
   const listeners = new Set<() => void>();
   const queue: Event[] = [];
   let draining = false;
   let published = '';
+  const saved: Record<keyof VoiceUnsaved, boolean> = { interrupt: machine.interrupt, wake: machine.wake, wakePaused: machine.wakePaused };
+  const save = (setting: keyof VoiceUnsaved, value: boolean, what: string, write: () => void, event: Event) => {
+    try {
+      write();
+      saved[setting] = value;
+    } catch (error) {
+      log.error(`[orca] the ${what} could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    dispatch(event);
+  };
 
-  const status = (): VoiceStatus => ({ enabled: machine.phase !== 'off', phase: machine.phase, problem: machine.problem, models: store.models(), rate: machine.rate, saying: isSaying(machine) });
+  const status = (): VoiceStatus => ({
+    enabled: machine.phase !== 'off',
+    phase: machine.phase,
+    problem: machine.problem,
+    models: store.models(),
+    rate: machine.rate,
+    saying: isSaying(machine),
+    microphone: microphoneUse(machine),
+    startedBy: listenCause(machine),
+    interrupt: machine.interrupt,
+    wake: { on: machine.wake, paused: machine.wakePaused, contextPaused: machine.contextPaused, failed: machine.wakeFailed, model: store.wakeModel() },
+    unsaved: { interrupt: machine.interrupt !== saved.interrupt, wake: machine.wake !== saved.wake, wakePaused: machine.wakePaused !== saved.wakePaused },
+    input: { chosen: settings.input(), devices },
+  });
 
   function publish(): void {
     const now = status();
@@ -113,6 +171,8 @@ export function createVoice(deps: VoiceDeps): Voice {
         return dispatch({ type: 'engine-ready' });
       case 'speech-start':
       case 'speech-end':
+      case 'barge-in':
+      case 'wake-heard':
         return dispatch({ type: message.type });
       case 'transcript':
         return dispatch({ type: 'transcript', text: message.text });
@@ -121,7 +181,9 @@ export function createVoice(deps: VoiceDeps): Voice {
         return;
       case 'error':
         log.error(`[orca] the voice process reported a ${message.stage} error: ${message.message}`);
-        return dispatch(message.stage === 'speak' ? { type: 'speak-failed', utterance: message.utterance } : message.stage === 'init' ? { type: 'engine-failed' } : { type: 'listen-failed' });
+        return dispatch(
+          message.stage === 'speak' ? { type: 'speak-failed', utterance: message.utterance } : message.stage === 'init' ? { type: 'engine-failed' } : message.stage === 'watch' ? { type: 'watch-failed' } : { type: 'listen-failed' },
+        );
     }
   }
 
@@ -135,7 +197,13 @@ export function createVoice(deps: VoiceDeps): Voice {
         return stopping?.kill();
       }
       case 'engine-listen':
-        return proc?.send({ type: 'listen' });
+        return proc?.send({ type: 'listen', carry: effect.carry });
+      case 'engine-watch': {
+        if (effect.use !== 'wake-word') return proc?.send({ type: 'watch', use: effect.use, wake: null });
+        const model = store.resolvedWake();
+        if (!model) return void dispatch({ type: 'watch-failed' });
+        return proc?.send({ type: 'watch', use: 'wake-word', wake: { model, threads: deps.engine.kind === 'sherpa' ? deps.engine.threads : 1 } });
+      }
       case 'engine-finish':
         return proc?.send({ type: 'finish' });
       case 'engine-abort':
@@ -156,7 +224,7 @@ export function createVoice(deps: VoiceDeps): Voice {
         clearTimeout(timers[effect.name]);
         delete timers[effect.name];
         if (effect.ms === null) return;
-        const event: Event = effect.name === 'listen' ? { type: 'heard-nothing' } : { type: 'notice-expired' };
+        const event: Event = effect.name === 'listen' ? { type: 'heard-nothing' } : effect.name === 'test' ? { type: 'test-end' } : { type: 'notice-expired' };
         timers[effect.name] = setTimeout(() => dispatch(event), effect.ms);
       }
     }
@@ -178,7 +246,13 @@ export function createVoice(deps: VoiceDeps): Voice {
     }
   }
 
-  store.onChange(() => dispatch({ type: 'models', ready: store.resolved() !== null }));
+  store.onChange(() => {
+    dispatch({ type: 'models', ready: store.resolved() !== null });
+    dispatch({ type: 'wake-model', ready: wakeReady() });
+  });
+
+  const isDevice = (v: unknown): v is VoiceDevice =>
+    typeof v === 'object' && v !== null && typeof (v as VoiceDevice).id === 'string' && typeof (v as VoiceDevice).label === 'string' && (v as VoiceDevice).id !== '' && (v as VoiceDevice).id.length <= 400 && (v as VoiceDevice).label.length <= 200;
 
   return {
     status,
@@ -207,8 +281,41 @@ export function createVoice(deps: VoiceDeps): Voice {
       dispatch({ type: 'rate', rate: raw });
       settings.setRate(machine.rate);
     },
+    setInterrupt(on) {
+      save('interrupt', on, `interruption ${on ? 'on' : 'off'} switch`, () => settings.setInterrupt(on), { type: 'set-interrupt', on });
+    },
+    setWake(on) {
+      save('wake', on, `wake word ${on ? 'on' : 'off'} switch`, () => settings.setWake(on), { type: 'set-wake', on });
+    },
+    pauseWake(paused) {
+      save('wakePaused', paused, `wake word ${paused ? 'pause' : 'resume'}`, () => settings.setWakePaused(paused), { type: 'wake-paused', paused });
+    },
+    async downloadWake() {
+      dispatch({ type: 'download-started' });
+      const outcome = await store.downloadWake();
+      if (outcome.kind === 'failed') dispatch({ type: 'download-failed' });
+    },
+    chooseInput(raw) {
+      if (raw !== null && !isDevice(raw)) return;
+      settings.setInput(raw === null ? null : { id: raw.id, label: raw.label });
+      publish();
+    },
+    test: () => dispatch({ type: 'test' }),
+    devices(raw) {
+      if (microphoneUse(machine) === 'none' || !Array.isArray(raw)) return;
+      const seen = new Set<string>();
+      const list = raw.filter(isDevice).filter((d) => !seen.has(d.id) && seen.add(d.id)).slice(0, 32).map((d) => ({ id: d.id, label: d.label }));
+      devices = list;
+      publish();
+    },
+    level(raw) {
+      if (microphoneUse(machine) === 'test' && typeof raw === 'number' && Number.isFinite(raw)) deps.level(Math.min(1, Math.max(0, raw)));
+    },
+    companionShown: (shown) => dispatch({ type: 'window', shown }),
+    contextPaused: (paused) => dispatch({ type: 'context-paused', paused }),
     audio(frame) {
-      if ((machine.phase === 'listening' || machine.phase === 'hearing') && frame instanceof Float32Array && frame.length === VOICE_FRAME) proc?.send({ type: 'audio', samples: frame });
+      const use = microphoneUse(machine);
+      if (use !== 'none' && use !== 'test' && frame instanceof Float32Array && frame.length === VOICE_FRAME) proc?.send({ type: 'audio', samples: frame });
     },
     played(utterance) {
       if (typeof utterance === 'number' && Number.isSafeInteger(utterance)) dispatch({ type: 'played', utterance });

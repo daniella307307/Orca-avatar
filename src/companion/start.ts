@@ -18,7 +18,7 @@ export function startCompanion(): void {
   joinDesktopSession(platform.desktop);
   const voice = platform.desktop.voice;
   const playback = createPlayback({ played: (utterance) => voice.played(utterance) });
-  startVoiceSession({ link: voice, capture: (push) => startCapture({ workletUrl: captureWorkletUrl, push }), playback });
+  startVoiceSession({ link: voice, capture: (push, options) => startCapture({ workletUrl: captureWorkletUrl, push, ...options }), playback });
   lipSyncWhileSaying(voice, createLipSync(playback.analyser));
   // Waits for her to be on screen, so the wave is seen rather than played to an empty window while the model loads.
   void platform.desktop.startupGreeting().then((yes) => yes && onceRendered(greet));

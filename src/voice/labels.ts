@@ -1,4 +1,4 @@
-import type { VoiceDownloadFailure, VoicePhase, VoiceProblem, VoiceStatus } from '../platform/contract';
+import type { MicrophoneUse, VoiceDownloadFailure, VoicePhase, VoiceProblem, VoiceStatus, VoiceUnsaved, WakeFailure } from '../platform/contract';
 
 export function voiceBubble({ phase, problem }: Pick<VoiceStatus, 'phase' | 'problem'>): string | null {
   if (phase === 'listening' || phase === 'hearing') return 'Listening…';
@@ -16,6 +16,71 @@ export function voiceBubble({ phase, problem }: Pick<VoiceStatus, 'phase' | 'pro
       return 'That was too long for one message.';
     default:
       return null;
+  }
+}
+
+export type OpenFor = Exclude<MicrophoneUse, 'none' | 'utterance'> | 'woken' | 'interrupted';
+
+export const MICROPHONE_OPEN: Readonly<Record<OpenFor, { readonly short: string; readonly long: string }>> = {
+  'wake-word': {
+    short: 'Microphone open, waiting for “Hey Orca”',
+    long: 'The microphone is open and a small keyword model on this computer is waiting for “Hey Orca”. Nothing is recorded, transcribed or sent until it hears the phrase.',
+  },
+  interrupt: {
+    short: 'Microphone open so you can interrupt her',
+    long: 'The microphone is open while she talks, so speaking over her stops her. Nothing is recorded: only the last moment, under a second, is held in memory, and nothing is transcribed or sent unless you interrupt her.',
+  },
+  test: {
+    short: 'Microphone open for a test',
+    long: 'The microphone is open for a few seconds so you can see its level. Nothing is kept and nothing is sent.',
+  },
+  woken: {
+    short: 'Listening because you said “Hey Orca”',
+    long: 'The wake word heard “Hey Orca”, so she is listening as if you had pressed her button. What you say is turned into text on this computer and sent to Claude. Cancel, or pause the wake word, to stop and send nothing.',
+  },
+  interrupted: {
+    short: 'Listening because you spoke over her',
+    long: 'You spoke while she was talking, so she stopped and is listening, starting with the words that interrupted her. What you say is turned into text on this computer and sent to Claude. Cancel to stop and send nothing.',
+  },
+};
+
+function openFor({ microphone, startedBy }: Pick<VoiceStatus, 'microphone' | 'startedBy'>): OpenFor | null {
+  switch (microphone) {
+    case 'none':
+      return null;
+    case 'utterance':
+      return startedBy === 'wake-word' ? 'woken' : startedBy === 'interrupt' ? 'interrupted' : null;
+    default:
+      return microphone;
+  }
+}
+
+export const openMicrophone = (status: Pick<VoiceStatus, 'microphone' | 'startedBy'>): { readonly use: OpenFor; readonly short: string; readonly long: string } | null => {
+  const use = openFor(status);
+  return use && { use, ...MICROPHONE_OPEN[use] };
+};
+
+export const trayTooltip = (status: Pick<VoiceStatus, 'microphone' | 'startedBy'>): string => {
+  const open = openMicrophone(status);
+  return open ? `ORCA: ${open.short}` : 'ORCA';
+};
+
+const switchChange = (name: string, title: string, on: boolean) => {
+  const now = on ? 'on' : 'off';
+  return { long: `ORCA could not save turning ${name} ${now}, so it is ${now} only until ORCA quits. After a restart it is ${on ? 'off' : 'on'} again.`, short: `${title} ${now} only until ORCA quits` };
+};
+
+export function unsavedChange(setting: keyof VoiceUnsaved, status: Pick<VoiceStatus, 'interrupt' | 'wake' | 'unsaved'>): { readonly long: string; readonly short: string } | null {
+  if (!status.unsaved[setting]) return null;
+  switch (setting) {
+    case 'interrupt':
+      return switchChange('interrupting', 'Interrupting', status.interrupt);
+    case 'wake':
+      return switchChange('the wake word', 'Wake word', status.wake.on);
+    case 'wakePaused':
+      return status.wake.paused
+        ? { long: 'ORCA could not save the pause, so it lasts only until ORCA quits. After a restart the wake word is no longer paused.', short: 'Wake word pause lasts only until ORCA quits' }
+        : { long: 'ORCA could not save the resume, so it lasts only until ORCA quits. After a restart the wake word is paused again.', short: 'Wake word resumed only until ORCA quits' };
   }
 }
 
@@ -76,6 +141,11 @@ export const PROBLEM_NOTES: Readonly<Record<VoiceProblem, string>> = {
   busy: 'She was still answering a message.',
   engine: 'Her speech engine could not turn what you said into text. Try again.',
   'too-long': 'What you said was too long to send as one message. Say it in shorter parts.',
+};
+
+export const WAKE_FAILURES: Readonly<Record<WakeFailure, string>> = {
+  spotter: 'The wake word could not start, so the microphone is closed for it. Turn the wake word off and on, or voice off and on, to try again.',
+  microphone: 'ORCA could not open the microphone for the wake word, so it is closed for it. Check that a microphone is connected and not turned off in the system settings, then turn the wake word off and on.',
 };
 
 export const DOWNLOAD_FAILURES: Readonly<Record<VoiceDownloadFailure, string>> = {

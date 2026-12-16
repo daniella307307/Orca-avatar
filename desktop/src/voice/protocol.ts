@@ -1,5 +1,5 @@
 import { VOICE_FRAME } from '../../../src/platform/contract';
-import { FILE_KEYS, type Family, type ResolvedModel, type ResolvedModels } from './catalog';
+import { FILE_KEYS, type Family, type ResolvedModel, type ResolvedModels, type ResolvedWake } from './catalog';
 
 type Resolved<F extends Family> = Extract<ResolvedModel, { readonly family: F }>;
 
@@ -11,10 +11,20 @@ export type EngineConfig =
   | { readonly kind: 'scripted'; readonly transcripts: readonly string[] }
   | ({ readonly kind: 'sherpa'; readonly threads: number } & ResolvedModels);
 
+/** The keyword spotter's files and thread count, as paths and a number. The keywords are in a file, never in the message. */
+export interface WakeConfig {
+  readonly model: ResolvedWake;
+  readonly threads: number;
+}
+
+export type WatchUse = 'interrupt' | 'wake-word';
+
 export type ToWorker =
   | { readonly type: 'init'; readonly engine: EngineConfig }
-  /** A new listening session: forget any earlier audio. */
-  | { readonly type: 'listen' }
+  /** A new listening session: forget any earlier audio. `carry` starts it with the frames that interrupted her, and only then. */
+  | { readonly type: 'listen'; readonly carry: boolean }
+  /** Frames now go to a detector and nowhere else, or (null) to nothing. `wake` is required for the wake word. */
+  | { readonly type: 'watch'; readonly use: WatchUse | null; readonly wake: WakeConfig | null }
   | { readonly type: 'audio'; readonly samples: Float32Array }
   /** Stop listening and transcribe what was heard now. */
   | { readonly type: 'finish' }
@@ -29,10 +39,13 @@ export type FromWorker =
   | { readonly type: 'ready'; readonly sherpa: string | null }
   | { readonly type: 'speech-start' }
   | { readonly type: 'speech-end' }
+  /** Speech lasted long enough while she talked. The watch is over; the frames are held for the `listen` that carries them. */
+  | { readonly type: 'barge-in' }
+  | { readonly type: 'wake-heard' }
   /** The words heard, one per listening session; empty when nothing was heard. */
   | { readonly type: 'transcript'; readonly text: string }
   | { readonly type: 'chunk'; readonly utterance: number; readonly samples: Float32Array; readonly sampleRate: number; readonly last: boolean }
-  | { readonly type: 'error'; readonly stage: 'init' | 'listen'; readonly message: string }
+  | { readonly type: 'error'; readonly stage: 'init' | 'listen' | 'watch'; readonly message: string }
   | { readonly type: 'error'; readonly stage: 'speak'; readonly utterance: number; readonly message: string };
 
 export class ProtocolError extends Error {}
@@ -72,6 +85,11 @@ function model<F extends Family>(raw: unknown, what: string, families: readonly 
   return { family, files, ...(speaker === undefined ? {} : { speaker: integer(speaker, `${what}.speaker`, 0, 10_000) }) } as unknown as Resolved<F>;
 }
 
+function wakeConfig(raw: unknown): WakeConfig {
+  if (!isRecord(raw)) return fail('wake must be an object');
+  return { model: model(raw['model'], 'wake.model', ['kws']), threads: integer(raw['threads'], 'threads', 1, 16) };
+}
+
 function engineConfig(raw: unknown): EngineConfig {
   if (!isRecord(raw)) return fail('engine must be an object');
   if (raw['kind'] === 'scripted') {
@@ -107,6 +125,14 @@ export function parseToWorker(raw: unknown): ToWorker {
       }
     }
     case 'listen':
+      return { type: 'listen', carry: raw['carry'] === true };
+    case 'watch': {
+      const use = raw['use'];
+      if (use === null) return { type: 'watch', use: null, wake: null };
+      if (use === 'interrupt') return { type: 'watch', use, wake: null };
+      if (use === 'wake-word') return { type: 'watch', use, wake: wakeConfig(raw['wake']) };
+      return fail('use must be interrupt, wake-word or null');
+    }
     case 'finish':
     case 'abort':
     case 'silence':
@@ -127,6 +153,8 @@ export function parseFromWorker(raw: unknown): FromWorker {
     }
     case 'speech-start':
     case 'speech-end':
+    case 'barge-in':
+    case 'wake-heard':
       return { type: raw['type'] };
     case 'transcript':
       return { type: 'transcript', text: string(raw['text'], 'text', 20_000) };
@@ -142,9 +170,9 @@ export function parseFromWorker(raw: unknown): FromWorker {
     }
     case 'error': {
       const message = string(raw['message'], 'message', 2_000);
-      if (raw['stage'] === 'init' || raw['stage'] === 'listen') return { type: 'error', stage: raw['stage'], message };
+      if (raw['stage'] === 'init' || raw['stage'] === 'listen' || raw['stage'] === 'watch') return { type: 'error', stage: raw['stage'], message };
       if (raw['stage'] === 'speak') return { type: 'error', stage: 'speak', utterance: integer(raw['utterance'], 'utterance', 0, Number.MAX_SAFE_INTEGER), message };
-      return fail('stage must be init, listen or speak');
+      return fail('stage must be init, listen, watch or speak');
     }
     default:
       return fail('unknown message type');

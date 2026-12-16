@@ -346,6 +346,17 @@ describe('voice in the chat', () => {
     expect(screen.getByText('I didn’t catch that.')).toBeTruthy();
   });
 
+  it('shows an amber banner in the chat while the microphone is open for the wake word or for interruption, and not while it is closed or she simply listens', async () => {
+    const voice = await showWithVoice();
+    expect(screen.queryByTestId('microphone-open')).toBeNull();
+    act(() => voice.change(voiceStatus({ microphone: 'wake-word' })));
+    expect(screen.getByTestId('microphone-open').textContent).toBe('Microphone open, waiting for “Hey Orca”');
+    act(() => voice.change(voiceStatus({ phase: 'listening', microphone: 'utterance' })));
+    expect(screen.queryByTestId('microphone-open')).toBeNull();
+    act(() => voice.change(voiceStatus({ phase: 'speaking', microphone: 'interrupt' })));
+    expect(screen.getByTestId('microphone-open').textContent).toBe('Microphone open so you can interrupt her');
+  });
+
   it('opens the voice settings from the chat settings', async () => {
     const { setup } = await showWithVoice();
     fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }));

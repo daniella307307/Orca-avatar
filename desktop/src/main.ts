@@ -94,6 +94,7 @@ if (!app.requestSingleInstanceLock()) {
       say: (text) => hub.broadcast(IPC.say, { text }),
       changed: () => {
         tray?.refresh();
+        voice?.contextPaused(context.paused('context'));
         appCategory.sync();
         vscodeShare.sync();
       },
@@ -149,6 +150,7 @@ if (!app.requestSingleInstanceLock()) {
       onChange: () => {
         tray?.refresh();
         publishCompanion();
+        voice?.companionShown(companion.isShown());
       },
       onAway: () => voice?.companionAway(),
     });
@@ -236,8 +238,23 @@ if (!app.requestSingleInstanceLock()) {
       spawn: forkVoiceProcess(path.join(resources, 'desktop/out/voice.js'), process.env),
       engine: scripted ? { kind: 'scripted', transcripts: ['What should I wear today?'] } : { kind: 'sherpa', threads: SPEECH_THREADS },
       chat: { send: (text, mode) => assistant.send(text, mode), stop: () => assistant.engine.stop() },
-      companion: { speech: (speech) => companion.send(IPC.voiceSpeech, speech) },
-      settings: { enabled: settings.voiceEnabled, setEnabled: settings.setVoiceEnabled, rate: settings.voiceRate, setRate: settings.setVoiceRate },
+      companion: { speech: (speech) => companion.send(IPC.voiceSpeech, speech), shown: companion.isShown },
+      contextPaused: () => context.paused('context'),
+      level: (level) => hub.broadcast(IPC.voiceLevelChanged, level),
+      settings: {
+        enabled: settings.voiceEnabled,
+        setEnabled: settings.setVoiceEnabled,
+        rate: settings.voiceRate,
+        setRate: settings.setVoiceRate,
+        interrupt: settings.voiceInterrupt,
+        setInterrupt: settings.setVoiceInterrupt,
+        wake: settings.voiceWake,
+        setWake: settings.setVoiceWake,
+        wakePaused: settings.voiceWakePaused,
+        setWakePaused: settings.setVoiceWakePaused,
+        input: settings.voiceInput,
+        setInput: settings.setVoiceInput,
+      },
       broadcast: (status) => hub.broadcast(IPC.voiceChanged, status),
     });
     isCompanion = companion.owns;
@@ -302,13 +319,16 @@ if (!app.requestSingleInstanceLock()) {
         openSettings: () => world.show('/focus'),
       },
       voice: {
-        phase: () => voice.status().phase,
+        status: () => voice.status(),
         openSettings: () => world.show('/voice'),
         startListening: () => {
           companion.setShown(true);
           voice.listen('companion');
         },
         cancel: () => voice.cancel(),
+        pauseWake: (paused) => voice.pauseWake(paused),
+        turnOffWake: () => voice.setWake(false),
+        turnOffInterrupt: () => voice.setInterrupt(false),
       },
     });
     voice.onChange(() => tray?.refresh());

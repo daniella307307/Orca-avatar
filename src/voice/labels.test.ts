@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VoicePhase } from '../platform/contract';
-import { cancelButton, megabytes, micButton, voiceBubble } from './labels';
+import { cancelButton, MICROPHONE_OPEN, megabytes, micButton, openMicrophone, trayTooltip, voiceBubble, WAKE_FAILURES } from './labels';
 
 describe('what her bubble says about voice', () => {
   it('says she is listening while the microphone is open, and shows dots while she works out what was said', () => {
@@ -58,5 +58,41 @@ describe('sizes', () => {
     expect(megabytes(29_858_559)).toBe('30 MB');
     expect(megabytes(132_353_410)).toBe('132 MB');
     expect(megabytes(162_855_823)).toBe('163 MB');
+  });
+});
+
+describe('what an open microphone says about itself', () => {
+  it('names each use that is not a listen the person pressed for, in words that say what hears the sound', () => {
+    expect(Object.keys(MICROPHONE_OPEN).sort()).toEqual(['interrupt', 'interrupted', 'test', 'wake-word', 'woken']);
+    expect(MICROPHONE_OPEN['wake-word'].short).toBe('Microphone open, waiting for “Hey Orca”');
+    expect(MICROPHONE_OPEN['wake-word'].long).toMatch(/Nothing is recorded, transcribed or sent/);
+    expect(MICROPHONE_OPEN.interrupt.short).toBe('Microphone open so you can interrupt her');
+    expect(MICROPHONE_OPEN.interrupt.long).toMatch(/Nothing is recorded/);
+    expect(MICROPHONE_OPEN.test.long).toMatch(/Nothing is kept and nothing is sent/);
+    expect(MICROPHONE_OPEN.woken.short).toBe('Listening because you said “Hey Orca”');
+    expect(MICROPHONE_OPEN.woken.long).toMatch(/sent to Claude/);
+    expect(MICROPHONE_OPEN.interrupted.short).toBe('Listening because you spoke over her');
+  });
+
+  it('says nothing for a closed microphone, leaves a pressed listen to her own bubble, and says why for any other listen', () => {
+    expect(openMicrophone({ microphone: 'none', startedBy: null })).toBeNull();
+    expect(openMicrophone({ microphone: 'utterance', startedBy: 'press' })).toBeNull();
+    expect(openMicrophone({ microphone: 'utterance', startedBy: 'wake-word' })).toMatchObject({ use: 'woken' });
+    expect(openMicrophone({ microphone: 'utterance', startedBy: 'interrupt' })).toMatchObject({ use: 'interrupted' });
+    for (const use of ['wake-word', 'interrupt', 'test'] as const) expect(openMicrophone({ microphone: use, startedBy: null })).toMatchObject({ use, short: MICROPHONE_OPEN[use].short });
+  });
+
+  it('puts the open microphone in the tray’s tooltip, and only then', () => {
+    expect(trayTooltip({ microphone: 'none', startedBy: null })).toBe('ORCA');
+    expect(trayTooltip({ microphone: 'utterance', startedBy: 'press' })).toBe('ORCA');
+    expect(trayTooltip({ microphone: 'wake-word', startedBy: null })).toBe('ORCA: Microphone open, waiting for “Hey Orca”');
+    expect(trayTooltip({ microphone: 'interrupt', startedBy: null })).toBe('ORCA: Microphone open so you can interrupt her');
+    expect(trayTooltip({ microphone: 'utterance', startedBy: 'wake-word' })).toBe('ORCA: Listening because you said “Hey Orca”');
+    expect(trayTooltip({ microphone: 'utterance', startedBy: 'interrupt' })).toBe('ORCA: Listening because you spoke over her');
+  });
+
+  it('words each wake word failure with what to do', () => {
+    expect(WAKE_FAILURES.spotter).toMatch(/microphone is closed for it.*off and on/);
+    expect(WAKE_FAILURES.microphone).toMatch(/could not open the microphone.*off and on/);
   });
 });

@@ -8,8 +8,9 @@ import { useTwinName } from '../me/profile';
 import { platform } from '../platform';
 import type { DesktopCapabilities } from '../platform';
 import { CancelButton } from '../voice/CancelButton';
-import { voiceBubble } from '../voice/labels';
+import { openMicrophone, voiceBubble } from '../voice/labels';
 import { MicButton } from '../voice/MicButton';
+import { MicIndicator } from '../voice/MicIndicator';
 import { useVoiceStatus } from '../voice/useVoiceStatus';
 import { ChatPanel, useShare } from './chat/ChatPanel';
 import s from './Companion.module.css';
@@ -44,7 +45,8 @@ export function Companion() {
   const bubble = (voice && voiceBubble(voice)) ?? speech;
 
   return (
-    <main className={s.companion} data-state={state} aria-label={`${twinName}, your digital twin`}>
+    <main className={s.companion} data-state={state} data-mic-open={voice !== null && openMicrophone(voice) !== null} aria-label={`${twinName}, your digital twin`}>
+      <MicIndicator status={voice} className={s.micIndicator} />
       <div className={s.bubbleSlot} role="status" aria-live="polite">
         {bubble && <p className={s.bubble}>{bubble}</p>}
       </div>

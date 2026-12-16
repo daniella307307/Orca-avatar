@@ -1,124 +1,26 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import os from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companionPage, createProfile, launchShell, worldPage, type Launched, type Profile } from './launch';
+import { createFixture, RECORDING_SECONDS, type Fixture } from './voiceFixture';
 
 let shell: Launched | undefined;
 let profile: Profile | undefined;
-let server: Server | undefined;
-let work: string | undefined;
+let fixtures: Fixture | undefined;
 test.afterEach(async () => {
   await shell?.close();
   shell = undefined;
   profile?.remove();
   profile = undefined;
-  server?.closeAllConnections();
-  server?.close();
-  server = undefined;
-  if (work) rmSync(work, { recursive: true, force: true });
-  work = undefined;
+  fixtures?.close();
+  fixtures = undefined;
 });
 
-const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+const fixture = async (): Promise<Fixture> => (fixtures = await createFixture());
+
+const voiceSwitch = (page: Page) => page.getByRole('switch', { name: /^Voice is/ });
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
-
-function archive(dir: string, name: string, files: Readonly<Record<string, Buffer | string>>): Buffer {
-  const release = path.join(dir, `${name}-src`, 'release-1.0');
-  mkdirSync(release, { recursive: true });
-  for (const [file, data] of Object.entries(files)) writeFileSync(path.join(release, file), data);
-  const out = path.join(dir, `${name}.tar.bz2`);
-  execFileSync('tar', ['-cjf', out, '-C', path.join(dir, `${name}-src`), 'release-1.0']);
-  return readFileSync(out);
-}
-
-/**
- * What Chromium's fake microphone plays: a second of silence, a tone burst that wavers like a voice (a steady
- * tone is what a noise suppressor removes), then silence long enough for the pause that ends speech. 16-bit
- * mono at 16 kHz, played once.
- */
-const RECORDING_SECONDS = 4.5;
-
-function microphoneWav(file: string): void {
-  const rate = 16_000;
-  const samples = new Int16Array(Math.round(rate * RECORDING_SECONDS));
-  for (let i = 0; i < samples.length; i++) {
-    const t = i / rate;
-    if (t < 1.0 || t > 2.6) continue;
-    const pitch = 220 + 80 * Math.sin(2 * Math.PI * 3 * t);
-    const wobble = 0.65 + 0.35 * Math.sin(2 * Math.PI * 4 * t);
-    samples[i] = Math.round(12_000 * wobble * (Math.sin(2 * Math.PI * pitch * t) + 0.5 * Math.sin(2 * Math.PI * 2 * pitch * t)));
-  }
-  const data = Buffer.from(samples.buffer);
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(rate, 24);
-  header.writeUInt32LE(rate * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  writeFileSync(file, Buffer.concat([header, data]));
-}
-
-interface Fixture {
-  readonly catalogue: string;
-  readonly microphone: string;
-  readonly sizes: readonly [number, number, number];
-  corrupt: boolean;
-}
-
-async function fixture(): Promise<Fixture> {
-  work = mkdtempSync(path.join(os.tmpdir(), 'orca-voice-e2e-'));
-  const vad = randomBytes(1_200_000);
-  const stt = archive(work, 'stt', { 'encoder_model.ort': randomBytes(2_000_000), 'decoder_model_merged.ort': 'dec', 'tokens.txt': 'tok' });
-  const tts = archive(work, 'tts', { 'model.int8.onnx': randomBytes(1_500_000), 'voices.bin': 'v', 'tokens.txt': 't', 'lexicon-us-en.txt': 'l' });
-  const state: Fixture = { catalogue: path.join(work, 'catalogue.json'), microphone: path.join(work, 'microphone.wav'), sizes: [vad.length, stt.length, tts.length], corrupt: false };
-
-  const bodies: Record<string, Buffer> = { '/vad.onnx': vad, '/stt.tar.bz2': stt, '/tts.tar.bz2': tts };
-  server = createServer((req, res) => {
-    const real = bodies[req.url ?? ''];
-    if (!real) return void res.writeHead(404).end();
-    const body = state.corrupt && req.url === '/vad.onnx' ? randomBytes(real.length) : real;
-    res.writeHead(200, { 'content-length': String(body.length) });
-    let at = 0;
-    const send = () => {
-      if (res.destroyed || at >= body.length) return void res.end();
-      res.write(body.subarray(at, at + 65_536));
-      at += 65_536;
-      setTimeout(send, 20);
-    };
-    send();
-  });
-  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const entry = (id: string, family: string, name: string, purpose: string, file: string, body: Buffer, archive: 'file' | 'tar.bz2', files: object, licence: string) => ({
-    id, family, name, purpose, url: `${base}/${file}`, bytes: body.length, sha256: sha(body), licence, archive, files,
-  });
-  writeFileSync(
-    state.catalogue,
-    JSON.stringify({
-      models: [
-        entry('test-vad', 'silero', 'Test VAD', 'Hears you start and stop', 'vad.onnx', vad, 'file', { model: 'vad.onnx' }, 'MIT'),
-        entry('test-stt', 'moonshine', 'Test STT', 'Turns speech into text', 'stt.tar.bz2', stt, 'tar.bz2', { encoder: 'encoder_model.ort', mergedDecoder: 'decoder_model_merged.ort', tokens: 'tokens.txt' }, 'MIT'),
-        entry('test-tts', 'kokoro', 'Test TTS', 'Her voice', 'tts.tar.bz2', tts, 'tar.bz2', { model: 'model.int8.onnx', voices: 'voices.bin', tokens: 'tokens.txt', lexicon: 'lexicon-us-en.txt' }, 'Apache-2.0'),
-      ],
-      selection: { vad: 'test-vad', stt: 'test-stt', tts: 'test-tts' },
-    }),
-  );
-  microphoneWav(state.microphone);
-  return state;
-}
 
 interface Seen {
   __phases: string[];
@@ -171,7 +73,7 @@ async function voiceOn({ claudeAccess = true } = {}) {
   await world.goto('app://orca/voice', { waitUntil: 'domcontentloaded' });
   await world.getByRole('button', { name: /^Download/ }).click();
   await expect(world.getByText('All three are on this computer.')).toBeVisible({ timeout: 60_000 });
-  await world.getByRole('switch').click();
+  await voiceSwitch(world).click();
   await expect(world.getByText('Ready. Press her microphone button to talk.')).toBeVisible({ timeout: 30_000 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'ORCA companion')?.webContents.setAudioMuted(true));
   return { app, her, world, database: profile.database };
@@ -241,13 +143,13 @@ test('she listens when asked, hears the fake microphone, sends the words to chat
   await expect(download).toBeVisible();
   expect(listing(storeDir(profile))).toEqual([]);
 
-  fx.corrupt = true;
+  fx.garbleVad = true;
   await download.click();
   await expect(world.getByText('The file did not match its checksum, so ORCA deleted it.')).toBeVisible();
   await expect(world.getByText('A download did not finish. Nothing partial was kept.')).toBeVisible();
   expect(listing(storeDir(profile))).toEqual([]);
 
-  fx.corrupt = false;
+  fx.garbleVad = false;
   await world.getByRole('button', { name: `Download (${mb(total)})` }).click();
   const progress = world.getByRole('progressbar');
   await expect(progress.first()).toBeVisible();
@@ -256,8 +158,8 @@ test('she listens when asked, hears the fake microphone, sends the words to chat
   expect(listing(storeDir(profile))).toEqual(['test-stt', 'test-tts', 'test-vad']);
   expect(listing(path.join(storeDir(profile), 'test-tts'))).toEqual(['lexicon-us-en.txt', 'model.int8.onnx', 'tokens.txt', 'voices.bin']);
 
-  await world.getByRole('switch').click();
-  await expect(world.getByRole('switch')).toBeChecked();
+  await voiceSwitch(world).click();
+  await expect(voiceSwitch(world)).toBeChecked();
   await expect(world.getByText('Ready. Press her microphone button to talk.')).toBeVisible({ timeout: 30_000 });
   const pids = await voiceProcesses(app);
   expect(pids).toHaveLength(1);
@@ -329,8 +231,8 @@ test('she listens when asked, hears the fake microphone, sends the words to chat
   await expect.poll(() => her.evaluate(() => (window as unknown as Seen).__tracks.map((t) => t.readyState))).toEqual(['ended', 'ended']);
   expect(messages(profile.database).filter((m) => m.role === 'user')).toHaveLength(1);
 
-  await world.getByRole('switch').click();
-  await expect(world.getByRole('switch')).not.toBeChecked();
+  await voiceSwitch(world).click();
+  await expect(voiceSwitch(world)).not.toBeChecked();
   await expect(world.getByText('Voice is off.')).toBeVisible();
   await expect.poll(async () => (await voiceProcesses(app)).length).toBe(0);
   await expect.poll(() => alive(pids[0]!)).toBe(false);
@@ -348,7 +250,7 @@ test('voice left on comes back on after a restart, with its models found where t
   await world.goto('app://orca/voice', { waitUntil: 'domcontentloaded' });
   await world.getByRole('button', { name: /^Download/ }).click();
   await expect(world.getByText('All three are on this computer.')).toBeVisible({ timeout: 60_000 });
-  await world.getByRole('switch').click();
+  await voiceSwitch(world).click();
   await expect(world.getByText('Ready. Press her microphone button to talk.')).toBeVisible({ timeout: 30_000 });
   const [before] = await voiceProcesses(shell.app);
   await shell.close();

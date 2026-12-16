@@ -28,7 +28,13 @@ export interface MicrophonePolicy {
   voiceEnabled(): boolean;
 }
 
-/** The check handler and the device handler refuse outright: the page needs neither to capture audio. */
+/**
+ * The check handler answers the same rule for an audio check, which is what lets her page read device names
+ * (Chromium hides them until the check passes). It grants no capture: that stays with the request handler. Chromium
+ * gates speaker names on the same audio check, so while voice is on her page can read the names of the speakers as
+ * well as the microphones; ORCA's code keeps only the microphones (`src/voice/capture.ts`). Video and every other
+ * check are refused, so camera names stay blank, and so is the device handler.
+ */
 export function lockDownSession(session: Session, policy: MicrophonePolicy): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(
@@ -42,7 +48,16 @@ export function lockDownSession(session: Session, policy: MicrophonePolicy): voi
       }),
     ),
   );
-  session.setPermissionCheckHandler(() => false);
+  session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    microphoneAllowed({
+      permission,
+      mediaTypes: 'mediaType' in details && details.mediaType !== undefined ? [details.mediaType] : undefined,
+      requestingUrl: details.requestingUrl ?? '',
+      isMainFrame: details.isMainFrame ?? false,
+      fromCompanion: contents !== null && policy.isCompanion(contents),
+      voiceEnabled: policy.voiceEnabled(),
+    }),
+  );
   session.setDevicePermissionHandler(() => false);
 }
 

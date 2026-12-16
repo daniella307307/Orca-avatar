@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { VOICE_FRAME, VOICE_SAMPLE_RATE } from '../../../src/platform/contract';
 import type { EngineEvents, SpeechEngine } from './engine';
-import type { EngineConfig } from './protocol';
+import type { EngineConfig, WakeConfig, WatchUse } from './protocol';
+import { createInterruptWatch } from './watch';
 
 // Hand-written from the typedefs in sherpa-onnx-node 2.0.3 (`types.js`), which ships no declarations. Only
 // what this file calls is here, so a change in the addon's API shows up as a failure at the first real run.
@@ -23,6 +25,13 @@ interface SherpaRecognizer {
   createStream(): SherpaStream;
   decodeAsync(stream: SherpaStream): Promise<{ readonly text: string }>;
 }
+interface SherpaSpotter {
+  createStream(): SherpaStream;
+  isReady(stream: SherpaStream): boolean;
+  decode(stream: SherpaStream): void;
+  getResult(stream: SherpaStream): { readonly keyword: string };
+  reset(stream: SherpaStream): void;
+}
 interface SherpaTts {
   readonly sampleRate: number;
   generateAsync(request: {
@@ -38,6 +47,7 @@ export interface Sherpa {
   readonly version: string;
   readWave(file: string): { readonly samples: Float32Array; readonly sampleRate: number };
   readonly Vad: new (config: object, bufferSizeInSeconds: number) => SherpaVad;
+  readonly KeywordSpotter: new (config: object) => SherpaSpotter;
   readonly OfflineRecognizer: { createAsync(config: object): Promise<SherpaRecognizer> };
   readonly OfflineTts: { createAsync(config: object): Promise<SherpaTts> };
   readonly GenerationConfig: new (options: { readonly sid: number; readonly speed: number; readonly silenceScale: number }) => object;
@@ -77,6 +87,33 @@ export function vadConfig({ vad }: Pick<Extract<EngineConfig, { kind: 'sherpa' }
   };
 }
 
+/** Thresholds from the upstream examples, unmeasured here (ADR 0011). */
+export const WAKE = { score: 1.0, threshold: 0.25, activePaths: 4, trailingBlanks: 1 } as const;
+
+export function spotterConfig({ model, threads }: WakeConfig): object {
+  const { files } = model;
+  return {
+    featConfig: { sampleRate: VOICE_SAMPLE_RATE, featureDim: 80 },
+    modelConfig: { transducer: { encoder: files.encoder, decoder: files.decoder, joiner: files.joiner }, tokens: files.tokens, numThreads: threads, provider: 'cpu', debug: 0 },
+    maxActivePaths: WAKE.activePaths,
+    numTrailingBlanks: WAKE.trailingBlanks,
+    keywordsScore: WAKE.score,
+    keywordsThreshold: WAKE.threshold,
+    keywordsFile: files.keywords,
+  };
+}
+
+export function missingKeywordPieces(keywords: string, tokens: string): readonly string[] {
+  const known = new Set(tokens.split('\n').map((line) => line.trim().split(/\s+/)[0]));
+  const asked = keywords.split('\n').flatMap((line) => line.trim().split(/\s+/).filter((word) => word !== '' && !/^[:#@]/.test(word)));
+  return [...new Set(asked.filter((piece) => !known.has(piece)))];
+}
+
+function checkKeywords({ files }: WakeConfig['model']): void {
+  const missing = missingKeywordPieces(readFileSync(files.keywords, 'utf8'), readFileSync(files.tokens, 'utf8'));
+  if (missing.length > 0) throw new Error(`the keyword model's tokens.txt has no ${missing.map((p) => `"${p}"`).join(', ')}, so it cannot spot "Hey Orca"`);
+}
+
 export const VAD_BUFFER_SECONDS = VAD.bufferSeconds;
 
 export function recognizerConfig({ stt, threads }: Pick<Extract<EngineConfig, { kind: 'sherpa' }>, 'stt' | 'threads'>): object {
@@ -99,6 +136,11 @@ export async function createSherpaEngine(config: Extract<EngineConfig, { kind: '
   let speaking = false;
   let listenRun = 0;
   let speechRun = 0;
+  let watching: WatchUse | null = null;
+  let spotter: { readonly key: string; readonly handle: SherpaSpotter } | null = null;
+  let heard: SherpaStream | null = null;
+  const interrupt = createInterruptWatch();
+  let carried: readonly Float32Array[] = [];
   let queue: Promise<void> = Promise.resolve();
 
   function transcribe(): void {
@@ -121,15 +163,70 @@ export async function createSherpaEngine(config: Extract<EngineConfig, { kind: '
     })();
   }
 
-  return {
-    listen() {
+  function stopWatching(): void {
+    watching = null;
+    heard = null;
+    interrupt.clear();
+  }
+
+  function watched(frame: Float32Array): void {
+    if (watching === 'interrupt') {
+      const fired = interrupt.push(frame, (f) => {
+        vad.acceptWaveform(f);
+        if (!vad.isEmpty()) vad.clear();
+        return vad.isDetected();
+      });
+      if (!fired) return;
+      carried = interrupt.lastFrames();
+      stopWatching();
+      return events.bargeIn();
+    }
+    if (!spotter || !heard) return;
+    heard.acceptWaveform({ samples: frame, sampleRate: VOICE_SAMPLE_RATE });
+    while (spotter.handle.isReady(heard)) spotter.handle.decode(heard);
+    if (spotter.handle.getResult(heard).keyword === '') return;
+    stopWatching();
+    events.wakeHeard();
+  }
+
+  function watch(use: WatchUse | null, wake: WakeConfig | null): void {
+    if (use === null && watching === null && listening) return;
+    stopWatching();
+    vad.reset();
+    carried = [];
+    if (use === null) return;
+    if (use === 'interrupt') {
+      watching = use;
+      return;
+    }
+    try {
+      const key = wake ? wake.model.files.encoder : '';
+      if (!wake) throw new Error('the wake word needs its model');
+      if (spotter?.key !== key) {
+        checkKeywords(wake.model);
+        spotter = { key, handle: new lib.KeywordSpotter(spotterConfig(wake)) };
+      }
+      heard = spotter.handle.createStream();
+      watching = use;
+    } catch (error) {
+      events.watchFailed(message(error));
+    }
+  }
+
+  const engine: SpeechEngine = {
+    listen(carry) {
+      const frames = carry ? carried : [];
+      stopWatching();
+      carried = [];
       listenRun++;
       vad.reset();
       listening = true;
       speaking = false;
+      for (const frame of frames) engine.accept(frame);
     },
+    watch,
     accept(frame) {
-      if (!listening) return;
+      if (!listening) return watching === null ? undefined : watched(frame);
       vad.acceptWaveform(frame);
       if (!speaking && vad.isDetected()) {
         speaking = true;
@@ -149,6 +246,7 @@ export async function createSherpaEngine(config: Extract<EngineConfig, { kind: '
       vad.reset();
       listening = false;
       speaking = false;
+      carried = [];
     },
     speak(utterance, text, speed) {
       const mine = speechRun;
@@ -179,4 +277,5 @@ export async function createSherpaEngine(config: Extract<EngineConfig, { kind: '
       speechRun++;
     },
   };
+  return engine;
 }

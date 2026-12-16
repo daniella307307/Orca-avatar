@@ -27,3 +27,10 @@ export class FrameSlicer {
     return done;
   }
 }
+
+/** How loud a frame is, 0 to 1, for the meter. Speech in a quiet room is about a quarter of the scale. */
+export function frameLevel(frame: Float32Array): number {
+  let sum = 0;
+  for (const x of frame) sum += x * x;
+  return Math.min(1, Math.sqrt(sum / (frame.length || 1)) * 4);
+}

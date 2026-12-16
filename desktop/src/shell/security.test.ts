@@ -69,9 +69,24 @@ describe('a session with the gate installed', () => {
     expect(ask(companion, 'clipboard-read', {})).toBe(false);
   });
 
-  it('answers every check and every device request with no, even for the companion with voice on', () => {
+  it('answers an audio check by the same rule, so her page can read microphone names, and no other check', () => {
+    const policy = { companion, on: true };
+    const { handlers } = install(policy);
+    const check = handlers['check'] as unknown as (c: WebContents | null, p: string, o: string, d: object) => boolean;
+    const details = { requestingUrl: 'app://orca/companion.html', isMainFrame: true };
+    expect(check(companion, 'media', 'app://orca/', { ...details, mediaType: 'audio' })).toBe(true);
+    expect(check(companion, 'media', 'app://orca/', { ...details, mediaType: 'video' })).toBe(false);
+    expect(check(companion, 'media', 'app://orca/', details)).toBe(false);
+    expect(check(companion, 'speaker-selection', 'app://orca/', details)).toBe(false);
+    expect(check(world, 'media', 'app://orca/', { ...details, mediaType: 'audio' })).toBe(false);
+    expect(check(null, 'media', 'app://orca/', { ...details, mediaType: 'audio' })).toBe(false);
+    expect(check(companion, 'media', 'app://orca/', { ...details, mediaType: 'audio', isMainFrame: false })).toBe(false);
+    policy.on = false;
+    expect(check(companion, 'media', 'app://orca/', { ...details, mediaType: 'audio' })).toBe(false);
+  });
+
+  it('answers every device request with no', () => {
     const { handlers } = install({ companion, on: true });
-    expect((handlers['check'] as () => boolean)()).toBe(false);
     expect((handlers['device'] as () => boolean)()).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Catalog, ModelEntry } from './catalog';
+import { DEFAULT_CATALOG, type Catalog, type ModelEntry } from './catalog';
 import { createModelStore, extractWithTar, PROGRESS_EVERY_MS, runUntilExit, STALL_MS, type StoreDeps } from './store';
 
 const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
@@ -131,6 +131,121 @@ function open(models: ModelEntry[] = [vad(), stt(), tts()], deps: Partial<StoreD
 }
 const listing = (root: string) => readdirSync(root).sort();
 const states = (store: ReturnType<typeof open>['store']) => store.models().map((m) => `${m.id}:${m.state}`);
+
+const KEYWORDS = '▁HE Y ▁OR CA :1.0 #0.25 @HEY_ORCA\n';
+const KWS = archive({ 'enc.onnx': 'e', 'dec.onnx': 'd', 'join.onnx': 'j', 'tokens.txt': 't' });
+routes['/kws.tar.bz2'] = KWS;
+const kws = (patch: Patch = {}): ModelEntry =>
+  ({
+    id: 'kws-test',
+    family: 'kws',
+    name: 'Spotter',
+    purpose: 'Hears the phrase',
+    url: `${base}/kws.tar.bz2`,
+    bytes: KWS.length,
+    sha256: sha(KWS),
+    licence: 'Apache-2.0',
+    archive: 'tar.bz2',
+    companions: [],
+    files: { encoder: 'enc.onnx', decoder: 'dec.onnx', joiner: 'join.onnx', tokens: 'tokens.txt', keywords: 'orca-keywords.txt' },
+    keywords: KEYWORDS,
+    ...patch,
+  }) as ModelEntry;
+const withWake = (wake: ModelEntry, models: ModelEntry[] = [vad(), stt(), tts()]): Catalog => ({ ...catalog(...models), models: [...models, wake], selection: { ...catalog(...models).selection, wake: wake.id } });
+
+describe('the keyword spotter, apart from the three models', () => {
+  it('is listed with its size, source and licence, and is not part of the three-model download', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const store = createModelStore({ root, catalog: withWake(kws()), fetch });
+    await store.open();
+    expect(store.wakeModel()).toMatchObject({ id: 'kws-test', role: 'wake', bytes: KWS.length, licence: 'Apache-2.0', source: '127.0.0.1:' + new URL(base).port, state: 'absent', selectable: true });
+    expect(store.models().map((m) => m.id)).toEqual(['silero-vad', 'moonshine-tiny-en', 'kokoro-en']);
+    await store.download();
+    expect(requests).not.toContain('/kws.tar.bz2');
+    expect(store.wakeModel()?.state).toBe('absent');
+    expect(store.resolvedWake()).toBeNull();
+  });
+
+  it('downloads only when asked, checks it, writes its keywords file beside the model, and resolves to absolute paths', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const store = createModelStore({ root, catalog: withWake(kws()), fetch });
+    await store.open();
+    expect(await store.downloadWake()).toEqual({ kind: 'done' });
+    expect(requests).toEqual(['/kws.tar.bz2']);
+    expect(readFileSync(path.join(root, 'kws-test', 'orca-keywords.txt'), 'utf8')).toBe(KEYWORDS);
+    expect(store.wakeModel()).toMatchObject({ state: 'ready', received: KWS.length });
+    expect(store.resolvedWake()).toEqual({
+      family: 'kws',
+      files: Object.fromEntries(['encoder', 'decoder', 'joiner', 'tokens', 'keywords'].map((k) => [k, path.join(root, 'kws-test', { encoder: 'enc.onnx', decoder: 'dec.onnx', joiner: 'join.onnx', tokens: 'tokens.txt', keywords: 'orca-keywords.txt' }[k]!)])),
+    });
+    expect(store.resolved()).toBeNull();
+  });
+
+  it('finds an installed spotter again after a restart, and drops it if its keywords file is gone', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const first = createModelStore({ root, catalog: withWake(kws()), fetch });
+    await first.open();
+    await first.downloadWake();
+    const second = createModelStore({ root, catalog: withWake(kws()), fetch });
+    await second.open();
+    expect(second.wakeModel()?.state).toBe('ready');
+    rmSync(path.join(root, 'kws-test', 'orca-keywords.txt'));
+    await second.open();
+    expect(second.wakeModel()?.state).toBe('absent');
+  });
+
+  it('offers the real spotter from the default catalogue for download, at its size, from its own press and its own URL only', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const asked: string[] = [];
+    const offline = (async (url: string) => {
+      asked.push(String(url));
+      throw new Error('no network in tests');
+    }) as unknown as typeof fetch;
+    const store = createModelStore({ root, catalog: DEFAULT_CATALOG, fetch: offline });
+    await store.open();
+    expect(store.wakeModel()).toMatchObject({ id: 'kws-gigaspeech-en', bytes: 15_667_804, source: 'github.com', licence: 'Apache-2.0', state: 'absent', selectable: true });
+    expect(asked).toEqual([]);
+    expect(await store.downloadWake()).toEqual({ kind: 'failed', failure: 'network' });
+    expect(asked).toEqual(['https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2']);
+    expect(listing(root)).toEqual([]);
+  });
+
+  it('refuses to download a spotter whose digest is not published, fetching nothing', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const store = createModelStore({ root, catalog: withWake(kws({ sha256: null })), fetch });
+    await store.open();
+    expect(store.wakeModel()).toMatchObject({ selectable: false, state: 'absent' });
+    expect(await store.downloadWake()).toEqual({ kind: 'cancelled' });
+    expect(requests).toEqual([]);
+  });
+
+  it('deletes a spotter that does not match its checksum, and reports it as failed', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const store = createModelStore({ root, catalog: withWake(kws({ sha256: 'f'.repeat(64) })), fetch });
+    await store.open();
+    expect(await store.downloadWake()).toEqual({ kind: 'failed', failure: 'checksum' });
+    expect(store.wakeModel()).toMatchObject({ state: 'failed', failure: 'checksum' });
+    expect(listing(root)).toEqual([]);
+  });
+
+  it('has no spotter when the catalogue names none', async () => {
+    const { store } = open();
+    await store.open();
+    expect(store.wakeModel()).toBeNull();
+    expect(store.resolvedWake()).toBeNull();
+    expect(await store.downloadWake()).toEqual({ kind: 'cancelled' });
+  });
+
+  it('will not start the one download while the other runs', async () => {
+    const root = path.join(tmp('wake'), 'orca', 'voice');
+    const store = createModelStore({ root, catalog: withWake(kws()), fetch });
+    await store.open();
+    const speech = store.download();
+    expect(await store.downloadWake()).toEqual({ kind: 'cancelled' });
+    expect(await speech).toEqual({ kind: 'done' });
+    expect(requests).not.toContain('/kws.tar.bz2');
+  });
+});
 
 describe('downloading the three models', () => {
   it('installs each one after another, checks the hash, unpacks the archives and lists only whole model folders', async () => {

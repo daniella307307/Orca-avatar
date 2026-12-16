@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { VoiceDownloadFailure, VoiceModel, VoiceModelState } from '../../../src/platform/contract';
-import { downloadBytes, licenceOf, resolveModel, roleOf, selected, sourceHost, type Catalog, type ModelEntry, type ResolvedModels } from './catalog';
+import { downloadBytes, licenceOf, resolveModel, roleOf, selected, selectedWake, sourceHost, type Catalog, type ModelEntry, type ResolvedModels, type ResolvedWake } from './catalog';
 
 /** Settles on 'close', because on abort Node rejects as soon as it sends the kill, while the program may still be writing. */
 export const runUntilExit = (file: string, args: readonly string[], signal: AbortSignal): Promise<void> =>
@@ -42,6 +42,10 @@ export interface ModelStore {
   resolved(): ResolvedModels | null;
   /** Fetches every model still missing, one after another, stopping at the first that fails. */
   download(): Promise<DownloadOutcome>;
+  wakeModel(): VoiceModel | null;
+  resolvedWake(): ResolvedWake | null;
+  /** Fetches the spotter alone. Refused, as `cancelled`, while the other download runs or when it has no published digest. */
+  downloadWake(): Promise<DownloadOutcome>;
   cancel(): void;
   onChange(listener: () => void): () => void;
 }
@@ -63,9 +67,10 @@ class Failed extends Error {
 export function createModelStore(deps: StoreDeps): ModelStore {
   const { root, fetch: get, extract = extractWithTar, allowUnverified = false, stallMs = STALL_MS, clock = Date.now, log = console } = deps;
   const entries = selected(deps.catalog, { allowUnverified });
-  const progress = new Map<string, Progress>(entries.map((e) => [e.id, ABSENT]));
+  const wake = selectedWake(deps.catalog, { allowUnverified });
+  const progress = new Map<string, Progress>([...entries, ...(wake ? [wake.entry] : [])].map((e) => [e.id, ABSENT]));
   const listeners = new Set<() => void>();
-  let running: { readonly promise: Promise<DownloadOutcome>; readonly controller: AbortController } | null = null;
+  let running: { readonly kind: 'speech' | 'wake'; readonly promise: Promise<DownloadOutcome>; readonly controller: AbortController } | null = null;
   let lastEmit = 0;
 
   const folder = (entry: ModelEntry) => path.join(root, entry.id);
@@ -167,6 +172,7 @@ export function createModelStore(deps: StoreDeps): ModelStore {
         model = top.length === 1 && top[0]!.isDirectory() ? path.join(unpacked, top[0]!.name) : unpacked;
       }
       for (const companion of companions) await rename(path.join(stage, 'downloads', companion.file), path.join(model, companion.file));
+      if (entry.keywords !== undefined) await writeFile(path.join(model, (entry.files as Readonly<Record<string, string>>)['keywords']!), entry.keywords, { mode: 0o600 });
       if (!(await complete(entry, model))) throw new Failed('unpack');
       signal.throwIfAborted();
       await rm(folder(entry), { recursive: true, force: true });
@@ -177,9 +183,9 @@ export function createModelStore(deps: StoreDeps): ModelStore {
     }
   }
 
-  async function downloadAll(signal: AbortSignal): Promise<DownloadOutcome> {
+  async function downloadAll(list: readonly ModelEntry[], signal: AbortSignal): Promise<DownloadOutcome> {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    for (const entry of entries) {
+    for (const entry of list) {
       if (progress.get(entry.id)?.state === 'ready') continue;
       set(entry, { state: 'downloading', received: 0, failure: null });
       try {
@@ -199,48 +205,56 @@ export function createModelStore(deps: StoreDeps): ModelStore {
     return { kind: 'done' };
   }
 
+  function describe(entry: ModelEntry, selectable = true): VoiceModel {
+    const { state, received, failure } = progress.get(entry.id) ?? ABSENT;
+    return {
+      id: entry.id,
+      role: roleOf(entry),
+      name: entry.name,
+      purpose: entry.purpose,
+      bytes: downloadBytes(entry),
+      licence: licenceOf(entry),
+      source: sourceHost(entry),
+      state,
+      received,
+      failure,
+      selectable,
+    };
+  }
+
+  function begin(kind: 'speech' | 'wake', list: readonly ModelEntry[]): Promise<DownloadOutcome> {
+    if (running) return kind === running.kind ? running.promise : Promise.resolve({ kind: 'cancelled' });
+    if (list.length === 0) return Promise.resolve({ kind: 'cancelled' });
+    const controller = new AbortController();
+    const promise = downloadAll(list, controller.signal).finally(() => {
+      running = null;
+    });
+    running = { kind, promise, controller };
+    return promise;
+  }
+
   return {
     async open() {
       await mkdir(root, { recursive: true, mode: 0o700 });
       for (const name of await readdir(root)) {
         if (name.endsWith('.part') || name.endsWith('.tmp')) await rm(path.join(root, name), { recursive: true, force: true });
       }
-      for (const entry of entries) {
+      for (const entry of [...entries, ...(wake ? [wake.entry] : [])]) {
         if (running && progress.get(entry.id)?.state === 'downloading') continue;
         progress.set(entry.id, (await complete(entry, folder(entry))) ? { state: 'ready', received: downloadBytes(entry), failure: null } : ABSENT);
       }
       emit();
     },
-    models: () =>
-      entries.map((entry) => {
-        const { state, received, failure } = progress.get(entry.id) ?? ABSENT;
-        return {
-          id: entry.id,
-          role: roleOf(entry),
-          name: entry.name,
-          purpose: entry.purpose,
-          bytes: downloadBytes(entry),
-          licence: licenceOf(entry),
-          source: sourceHost(entry),
-          state,
-          received,
-          failure,
-        };
-      }),
+    models: () => entries.map((entry) => describe(entry)),
+    wakeModel: () => (wake ? describe(wake.entry, wake.selectable) : null),
+    resolvedWake: () => (wake && progress.get(wake.entry.id)?.state === 'ready' ? (resolveModel(wake.entry, folder(wake.entry)) as ResolvedWake) : null),
     resolved() {
       if (entries.some((e) => progress.get(e.id)?.state !== 'ready')) return null;
       const [vad, stt, tts] = entries.map((e) => resolveModel(e, folder(e)));
       return { vad, stt, tts } as ResolvedModels;
     },
-    download() {
-      if (running) return running.promise;
-      const controller = new AbortController();
-      const promise = downloadAll(controller.signal).finally(() => {
-        running = null;
-      });
-      running = { promise, controller };
-      return promise;
-    },
+    download: () => begin('speech', entries),
+    downloadWake: () => begin('wake', wake?.selectable ? [wake.entry] : []),
     cancel: () => running?.controller.abort(),
     onChange(listener) {
       listeners.add(listener);

@@ -15,3 +15,4 @@
 .switch input { width: 20px; height: 20px; accent-color: var(--accent); }
 .rate { display: grid; gap: 6px; font-weight: 700; max-width: 360px; }
 .rate input { accent-color: var(--accent); }
+.indicator { max-width: 760px; }

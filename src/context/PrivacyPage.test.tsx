@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_LOG_KEY, MODE_KEY } from './model';
 import { EXTENSIONS_KEY } from './extensions';
 import { DEFAULT_PRIVACY, PRIVACY_KEY } from './privacy';
-import type { ContextLink, OrcaBridge } from '../platform/contract';
+import type { ContextLink, OrcaBridge, VoiceLink } from '../platform/contract';
+import { fakeVoice, status as voiceStatus } from '../voice/testing';
 import { createReplica } from '../platform/replica';
 
-async function mount(entries: Record<string, string> = {}) {
+async function mount(entries: Record<string, string> = {}, voice?: VoiceLink) {
   const storage = createReplica({ revision: 0, entries }, () => undefined);
   const link = {
     setMode: vi.fn(async () => ({ ok: true as const, state: { mode: null } })),
@@ -21,7 +22,7 @@ async function mount(entries: Record<string, string> = {}) {
   const { default: PrivacyPage } = await import('./PrivacyPage');
   render(
     <MemoryRouter>
-      <PrivacyPage link={link as unknown as ContextLink} />
+      <PrivacyPage link={link as unknown as ContextLink} voice={voice} />
     </MemoryRouter>,
   );
   await act(async () => undefined);
@@ -29,6 +30,66 @@ async function mount(entries: Record<string, string> = {}) {
 }
 
 afterEach(() => vi.doUnmock('../platform/index'));
+
+describe('the privacy panel’s voice card', () => {
+  const card = () => screen.getByRole('heading', { name: 'Voice and the microphone' }).closest('section, div')!.parentElement!;
+
+  it('says what the microphone hears in each mode, and what is kept', async () => {
+    await mount({}, fakeVoice().link);
+    const text = card().textContent!;
+    expect(text).toMatch(/closed except while she is listening after you press her button/);
+    expect(text).toMatch(/The sound is never saved or uploaded/);
+    expect(text).toMatch(/If you let yourself interrupt her:.*only whether someone is speaking\. The last moment, under a second, is held in memory and nowhere else/);
+    expect(text).toMatch(/and for the few seconds of a Test microphone you press/);
+    expect(text).toMatch(/If you turn on “Hey Orca”:.*even though you pressed nothing.*hears the phrase and nothing else.*records, turns into text and sends nothing/);
+    expect(text).toMatch(/microphone indicator stays on the whole time/);
+    expect(text).toMatch(/Her window holds the microphone/);
+  });
+
+  it('shows the amber banner while the microphone is open for the wake word, with pause and turn-off controls', async () => {
+    const voice = fakeVoice(voiceStatus({ microphone: 'wake-word', wake: { ...voiceStatus().wake, on: true } }));
+    await mount({}, voice.link);
+    expect(screen.getByTestId('microphone-open').textContent).toContain('Microphone open, waiting for “Hey Orca”');
+    fireEvent.click(screen.getByRole('button', { name: 'Pause wake word until I resume' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off wake word' }));
+    expect(voice.calls).toEqual(['pause wake true', 'wake false']);
+    act(() => voice.change(voiceStatus({ wake: { ...voiceStatus().wake, on: true, paused: true } })));
+    expect(screen.queryByTestId('microphone-open')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume wake word' }));
+    expect(voice.calls.at(-1)).toBe('pause wake false');
+  });
+
+  it('says beside its controls when a pause, a resume or a switch could not be saved, until it is saved', async () => {
+    const on = { ...voiceStatus().wake, on: true };
+    const voice = fakeVoice(voiceStatus({ wake: { ...on, paused: true }, unsaved: { interrupt: false, wake: false, wakePaused: true } }));
+    await mount({}, voice.link);
+    expect(within(card()).getByText('ORCA could not save the pause, so it lasts only until ORCA quits. After a restart the wake word is no longer paused.')).toBeTruthy();
+    act(() => voice.change(voiceStatus({ wake: on, unsaved: { interrupt: false, wake: false, wakePaused: true } })));
+    expect(within(card()).getByText('ORCA could not save the resume, so it lasts only until ORCA quits. After a restart the wake word is paused again.')).toBeTruthy();
+    act(() => voice.change(voiceStatus({ unsaved: { interrupt: true, wake: true, wakePaused: false } })));
+    expect(screen.queryByRole('button', { name: /wake word/ })).toBeNull();
+    expect(within(card()).getByText('ORCA could not save turning the wake word off, so it is off only until ORCA quits. After a restart it is on again.')).toBeTruthy();
+    expect(within(card()).getByText('ORCA could not save turning interrupting off, so it is off only until ORCA quits. After a restart it is on again.')).toBeTruthy();
+    act(() => voice.change(voiceStatus()));
+    expect(within(card()).queryByText(/ORCA could not save/)).toBeNull();
+  });
+
+  it('shows no banner and no wake word controls while the wake word is off and the microphone closed', async () => {
+    await mount({}, fakeVoice().link);
+    expect(screen.queryByTestId('microphone-open')).toBeNull();
+    expect(screen.queryByRole('button', { name: /wake word/ })).toBeNull();
+  });
+
+  it('says that Pause context pauses the wake word', async () => {
+    await mount({}, fakeVoice().link);
+    expect(screen.getByText(/It also pauses the “Hey Orca” wake word/)).toBeTruthy();
+  });
+
+  it('has no voice card without a voice link', async () => {
+    await mount();
+    expect(screen.queryByRole('heading', { name: 'Voice and the microphone' })).toBeNull();
+  });
+});
 
 describe('the privacy panel', () => {
   it('says what stays here, what goes to Claude and what is never read', async () => {

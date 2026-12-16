@@ -21,3 +21,4 @@
 .edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 100%; }
 .edit input { flex: 1 1 240px; min-width: 0; }
 .problem { color: var(--accent-strong); font-weight: 700; margin: 0; flex: 1 1 100%; }
+.microphone { margin: 0; }

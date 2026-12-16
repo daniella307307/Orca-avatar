@@ -16,6 +16,15 @@
   user-select: none;
 }
 
+.micIndicator {
+  position: absolute;
+  inset: 4px 8px auto;
+  z-index: 62;
+  pointer-events: none;
+}
+.companion[data-mic-open='true'] .bubbleSlot {
+  inset-block-start: 58px;
+}
 .bubbleSlot {
   position: absolute;
   inset: 6px 8px auto;

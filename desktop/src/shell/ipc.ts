@@ -127,6 +127,19 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   handle(IPC.voiceDownload, () => voice.download());
   handle(IPC.voiceCancelDownload, () => voice.cancelDownload());
   handle(IPC.voiceSetRate, (_sender, rate) => voice.setRate(rate));
+  handle(IPC.voiceSetInterrupt, (_sender, on) => {
+    if (typeof on === 'boolean') voice.setInterrupt(on);
+  });
+  handle(IPC.voiceSetWake, (_sender, on) => {
+    if (typeof on === 'boolean') voice.setWake(on);
+  });
+  handle(IPC.voicePauseWake, (_sender, paused) => {
+    if (typeof paused === 'boolean') voice.pauseWake(paused);
+  });
+  handle(IPC.voiceDownloadWake, () => voice.downloadWake());
+  handle(IPC.voiceCancelWakeDownload, () => voice.cancelDownload());
+  handle(IPC.voiceChooseInput, (_sender, device) => voice.chooseInput(device));
+  handle(IPC.voiceTest, () => voice.test());
   // The world's chat drives the microphone too, but only her page captures it: asked from anywhere else, she is shown first.
   handle(IPC.voiceListen, (sender) => {
     const from = windowOf(sender);
@@ -202,6 +215,12 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   receive(IPC.historyClear, () => hub.clearHistory());
   receive(IPC.voiceAudio, (sender, frame) => {
     if (companion.owns(sender)) voice.audio(frame);
+  });
+  receive(IPC.voiceDevices, (sender, devices) => {
+    if (companion.owns(sender)) voice.devices(devices);
+  });
+  receive(IPC.voiceLevel, (sender, level) => {
+    if (companion.owns(sender)) voice.level(level);
   });
   receive(IPC.voicePlayed, (sender, utterance) => {
     if (companion.owns(sender)) voice.played(utterance);

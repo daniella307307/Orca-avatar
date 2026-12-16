@@ -216,7 +216,7 @@ export type SaveKeyResult = { readonly ok: true; readonly status: AssistantStatu
 export type SetModelResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: 'bad-model' };
 
 /** What a speech model does. Voice needs exactly one of each. */
-export type VoiceRole = 'vad' | 'stt' | 'tts';
+export type VoiceRole = 'vad' | 'stt' | 'tts' | 'wake';
 
 export type VoiceModelState = 'absent' | 'downloading' | 'ready' | 'failed';
 
@@ -237,21 +237,47 @@ export interface VoiceModel {
   readonly received: number;
   /** Set while `failed`. */
   readonly failure: VoiceDownloadFailure | null;
+  /** False when upstream publishes no checksum for it, so it cannot be downloaded. */
+  readonly selectable: boolean;
 }
 
 /**
  * Where voice is, in one word. `off` is the default. `needs-models` means it is on but a model is missing.
- * The microphone is open in `listening` (waiting for speech) and `hearing` (speech has begun), and in no other
- * phase. `speaking` runs from when her turn starts until her last word has played.
+ * She listens in `listening` (waiting for speech) and `hearing` (speech has begun). Whether the microphone is open is
+ * `MicrophoneUse`, not the phase. `speaking` runs from when her turn starts until her last word has played.
  */
 export type VoicePhase = 'off' | 'needs-models' | 'starting' | 'ready' | 'listening' | 'hearing' | 'transcribing' | 'speaking' | 'failed';
 
 /**
  * What went wrong last, shown until the next command. `not-heard`, `busy`, `engine` (what was heard could not be
  * turned into text) and `too-long` end one try, leave voice `ready` and clear themselves. `microphone` leaves it
- * `ready` too; the others come with `failed` or `needs-models`.
+ * `ready` too, and clears once the microphone opens for anything; the others come with `failed` or `needs-models`.
+ * A wake word failure is not one of these: it is `wake.failed`, which outlasts commands.
  */
 export type VoiceProblem = 'microphone' | 'download' | 'models' | 'process' | 'not-heard' | 'busy' | 'engine' | 'too-long';
+
+/** Why the wake word stopped by itself: its spotter could not start, or her page could not open the microphone for it. */
+export type WakeFailure = 'spotter' | 'microphone';
+
+/**
+ * What the microphone is open for, which is what her page follows: it holds the microphone whenever this is not `none`.
+ * `interrupt` and `wake-word` send frames to a detector only, `test` sends a level and nothing else.
+ */
+export type MicrophoneUse = 'none' | 'utterance' | 'interrupt' | 'wake-word' | 'test';
+
+/** What opened a listen: the person's press, the wake word, or speaking over her. Only a press is the person's own request. */
+export type ListenCause = 'press' | 'wake-word' | 'interrupt';
+
+export interface VoiceDevice {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface VoiceUnsaved {
+  readonly interrupt: boolean;
+  readonly wake: boolean;
+  readonly wakePaused: boolean;
+}
 
 /** Voice as every window sees it. Main owns it; windows follow `voiceChanged`. */
 export interface VoiceStatus {
@@ -264,6 +290,27 @@ export interface VoiceStatus {
   readonly rate: number;
   /** Her voice is playing a reply. It holds between sentences and drops when she is done, so windows can show her talking. */
   readonly saying: boolean;
+  readonly microphone: MicrophoneUse;
+  /** What opened the listen the microphone is open for. Null unless `microphone` is `utterance`. */
+  readonly startedBy: ListenCause | null;
+  readonly interrupt: boolean;
+  readonly wake: {
+    readonly on: boolean;
+    readonly paused: boolean;
+    /** Pause context is running, which pauses this too. */
+    readonly contextPaused: boolean;
+    /** Set until the switch is turned off and on, voice is turned off and on, or the model changes. Presses leave it. */
+    readonly failed: WakeFailure | null;
+    readonly model: VoiceModel | null;
+  };
+  /** A switch or the wake word pause differs from what ORCA last saved, because saving the change failed, so it lasts only until ORCA quits. A later save clears it. */
+  readonly unsaved: VoiceUnsaved;
+  readonly input: {
+    /** The device the person chose, remembered. Null is the system default. */
+    readonly chosen: VoiceDevice | null;
+    /** What her page saw the last time it held a microphone. Empty until then. */
+    readonly devices: readonly VoiceDevice[];
+  };
 }
 
 /** The microphone sends this many 16 kHz samples at a time, which is what the voice-activity model takes. */
@@ -344,6 +391,16 @@ export const IPC = {
   voicePlayed: 'orca:voice-played',
   voiceChanged: 'orca:voice-changed',
   voiceSpeech: 'orca:voice-speech',
+  voiceSetInterrupt: 'orca:voice-set-interrupt',
+  voiceSetWake: 'orca:voice-set-wake',
+  voicePauseWake: 'orca:voice-pause-wake',
+  voiceDownloadWake: 'orca:voice-download-wake',
+  voiceCancelWakeDownload: 'orca:voice-cancel-wake-download',
+  voiceChooseInput: 'orca:voice-choose-input',
+  voiceTest: 'orca:voice-test',
+  voiceDevices: 'orca:voice-devices',
+  voiceLevel: 'orca:voice-level',
+  voiceLevelChanged: 'orca:voice-level-changed',
   contextSetMode: 'orca:context-set-mode',
   contextSet: 'orca:context-set',
   contextPause: 'orca:context-pause',
@@ -397,6 +454,13 @@ export interface IpcInvokes {
   readonly [IPC.voiceCancel]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.voiceMicrophoneFailed]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.voiceSetRate]: { readonly args: readonly [number]; readonly result: void };
+  readonly [IPC.voiceSetInterrupt]: { readonly args: readonly [boolean]; readonly result: void };
+  readonly [IPC.voiceSetWake]: { readonly args: readonly [boolean]; readonly result: void };
+  readonly [IPC.voicePauseWake]: { readonly args: readonly [boolean]; readonly result: void };
+  readonly [IPC.voiceDownloadWake]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceCancelWakeDownload]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.voiceChooseInput]: { readonly args: readonly [VoiceDevice | null]; readonly result: void };
+  readonly [IPC.voiceTest]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.contextSetMode]: { readonly args: readonly [Mode | null]; readonly result: SetModeResult };
   readonly [IPC.contextSet]: { readonly args: readonly [PrivacyFlag, boolean]; readonly result: void };
   readonly [IPC.contextPause]: { readonly args: readonly [PauseScope, PauseChoice]; readonly result: void };
@@ -426,10 +490,13 @@ export interface IpcSends {
   readonly [IPC.stateWrite]: StateWrite;
   readonly [IPC.activity]: ActivityRecord;
   readonly [IPC.historyClear]: null;
-  /** One microphone frame of `VOICE_FRAME` samples, from the companion while she listens. */
+  /** One microphone frame of `VOICE_FRAME` samples, from the companion while the microphone is open. Main passes it on only for `utterance`, `interrupt` and `wake-word`, and drops it otherwise. */
   readonly [IPC.voiceAudio]: Float32Array;
   /** The companion finished playing this utterance, or main told it to drop the queue. */
   readonly [IPC.voicePlayed]: number;
+  readonly [IPC.voiceDevices]: readonly VoiceDevice[];
+  /** How loud the last frame was, 0 to 1, from her page while a microphone test runs. */
+  readonly [IPC.voiceLevel]: number;
 }
 
 /** Messages from main to a window. They arrive in the order main sent them. */
@@ -444,6 +511,8 @@ export interface IpcEvents {
   readonly [IPC.voiceChanged]: VoiceStatus;
   /** Only the companion receives these: it plays them. */
   readonly [IPC.voiceSpeech]: VoiceSpeech;
+  /** The level main relays while a microphone test runs. A number only. */
+  readonly [IPC.voiceLevelChanged]: number;
   readonly [IPC.say]: Said;
   /** The text waiting from VS Code, or null when none waits. */
   readonly [IPC.shareChanged]: Share | null;
@@ -529,7 +598,7 @@ export interface CompanionLink {
 
 /**
  * Talking to her. Speech is turned into text and back on this computer by a process main runs; pages only
- * capture microphone frames while she listens and play the audio main sends. Main owns every state.
+ * capture microphone frames while main's status says the microphone is open, and play the audio main sends. Main owns every state.
  */
 export interface VoiceLink {
   status(): Promise<VoiceStatus>;
@@ -538,7 +607,7 @@ export interface VoiceLink {
   /** Fetches every model still missing, one after another. */
   download(): Promise<void>;
   cancelDownload(): Promise<void>;
-  /** Opens the microphone for one utterance. */
+  /** The person's press: she listens for one utterance. */
   listen(): Promise<void>;
   /** Stops listening and transcribes what was heard now. */
   finish(): Promise<void>;
@@ -547,7 +616,24 @@ export interface VoiceLink {
   /** The page could not open the microphone. */
   microphoneFailed(): Promise<void>;
   setRate(rate: number): Promise<void>;
-  /** One frame of `VOICE_FRAME` samples at `VOICE_SAMPLE_RATE`. Main drops frames while she is not listening. */
+  /** Off until turned on. While on and she speaks, her page holds the microphone so speaking over her stops her. A change that cannot be saved still applies, until ORCA quits, and `unsaved.interrupt` says so. */
+  setInterrupt(on: boolean): Promise<void>;
+  /** Off until turned on. While on, voice is on, the model is installed and she is ready, her page holds the microphone for "Hey Orca". A change that cannot be saved still applies, until ORCA quits, and `unsaved.wake` says so. */
+  setWake(on: boolean): Promise<void>;
+  /** Pauses or resumes the wake word without turning its switch off. The pause lasts until resumed, across restarts, unless it cannot be saved, when it lasts until ORCA quits and `unsaved.wakePaused` says so. */
+  pauseWake(paused: boolean): Promise<void>;
+  /** Fetches the keyword spotter, which is a separate approval from the three speech models. */
+  downloadWake(): Promise<void>;
+  cancelWakeDownload(): Promise<void>;
+  chooseInput(device: VoiceDevice | null): Promise<void>;
+  /** Opens the microphone for a few seconds and reports its level. Keeps nothing. */
+  testMicrophone(): Promise<void>;
+  /** Her page only: the devices it saw, as ids and labels. */
+  reportDevices(devices: readonly VoiceDevice[]): void;
+  /** Her page only: how loud the last frame was, 0 to 1. Main relays it only while a test runs. */
+  reportLevel(level: number): void;
+  onLevel(listener: (level: number) => void): () => void;
+  /** One frame of `VOICE_FRAME` samples at `VOICE_SAMPLE_RATE`. Main passes it on only for `utterance`, `interrupt` and `wake-word`, and drops it otherwise. */
   pushAudio(samples: Float32Array): void;
   /** The utterance finished playing, or its queue was dropped. */
   played(utterance: number): void;
