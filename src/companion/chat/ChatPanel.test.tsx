@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot } from '../../platform/contract';
+import type { Memory } from '../../context/memory';
+import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot, MemoryLink } from '../../platform/contract';
 import { fakeVoice, status as voiceStatus } from '../../voice/testing';
 import { ChatPanel } from './ChatPanel';
 
 const KEY = 'sk-ant-test-0000-not-a-real-key-ABCDEFGH';
 
-const stored = (entries: ChatEntry[] = []): ChatSnapshot => ({ entries, turn: null, seq: 0 });
+const stored = (entries: ChatEntry[] = [], closed = false): ChatSnapshot => ({ entries, turn: null, closed, seq: 0 });
 
 /** Main's side of the chat. `view` may be held back, to deliver events before it. */
 function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
@@ -67,7 +68,7 @@ describe('the chat', () => {
     expect(calls).toEqual(['send Remind me to stretch']);
     expect(input().value).toBe('');
 
-    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Remind me to stretch' } });
+    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Remind me to stretch' }, newChat: false });
     expect(screen.getByLabelText('Muse is thinking')).toBeTruthy();
     await emit({ type: 'streaming', text: 'On it.' });
     await emit({ type: 'action', entry: { id: 'a', kind: 'action', text: 'Reminder set for Fri 11:00: Stretch' } });
@@ -84,6 +85,7 @@ describe('the chat', () => {
     const midTurn: ChatSnapshot = {
       entries: [{ id: '1.0', kind: 'user', text: 'Hi' }, { id: '2.0', kind: 'reply', text: 'Hello!' }],
       turn: { lines: [{ id: 'p', kind: 'user', text: 'Remind me to stretch' }, { id: 'a-said', kind: 'reply', text: 'On it.' }, action], streaming: '' },
+      closed: false,
       seq: 3,
     };
     const whole = ['Hi', 'Hello!', 'Remind me to stretch', 'On it.', 'Reminder set for Fri 11:00: Stretch', 'Done.'];
@@ -119,8 +121,8 @@ describe('the chat', () => {
   it('says what went wrong in character and plainly, and gives the message back', async () => {
     const { chat, emit } = fakeChat();
     await show(chat);
-    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Hello?' } });
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'offline', returned: { text: 'Hello?', to: 'companion' } });
+    await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Hello?' }, newChat: false });
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'offline', returned: { text: 'Hello?', to: 'companion' } });
     expect(screen.getByText('I can’t reach Claude from here right now.')).toBeTruthy();
     expect(screen.getByText(/could not connect to Anthropic/)).toBeTruthy();
     expect(input().value).toBe('Hello?');
@@ -135,7 +137,7 @@ describe('the chat', () => {
       await act(async () => undefined);
       expect(input().value).toBe('');
       // What main answers with no Claude access: the message, not kept, goes back.
-      await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
+      await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
       expect([attempt, input().value]).toEqual([attempt, 'Hi']);
     }
     expect(calls).toEqual(['send Hi', 'send Hi']);
@@ -151,7 +153,7 @@ describe('the chat', () => {
     fireEvent.change(typed(world), { target: { value: 'Hi from the world' } });
     fireEvent.keyDown(typed(world), { key: 'Enter' });
     await act(async () => undefined);
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi from the world', to: 'world' } });
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'no-credentials', returned: { text: 'Hi from the world', to: 'world' } });
     expect(typed(world).value).toBe('Hi from the world');
     expect(typed(her).value).toBe('');
   });
@@ -159,7 +161,7 @@ describe('the chat', () => {
   it('points to the settings when there is no Claude access', async () => {
     const { chat, emit } = fakeChat();
     await show(chat);
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'no-credentials', returned: { text: 'Hi', to: 'companion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open chat settings' }));
     await act(async () => undefined);
     expect(screen.getByRole('region', { name: 'Chat settings' })).toBeTruthy();
@@ -168,7 +170,7 @@ describe('the chat', () => {
   it('says a request refused as invalid will not go through by sending it again, and points to the settings', async () => {
     const { chat, emit } = fakeChat();
     await show(chat);
-    await emit({ type: 'settled', view: { entries: [], turn: null }, problem: 'rejected', returned: { text: 'Hi', to: 'companion' } });
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'rejected', returned: { text: 'Hi', to: 'companion' } });
     expect(screen.getByText(/sending it again will not help/)).toBeTruthy();
     expect(screen.queryByText(/Try sending it again/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
@@ -177,8 +179,44 @@ describe('the chat', () => {
   it('names what goes to Claude, reminders and dreams included', async () => {
     await show(fakeChat().chat);
     const notice = screen.getByText(/^Sent to Anthropic’s Claude:/).textContent;
-    expect(notice).toMatch(/your messages, the local time, her name and yours, and any reminders or dreams she reads or changes for you/);
+    expect(notice).toMatch(/the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
     expect(notice).toMatch(/Nothing else goes to Claude\./);
+  });
+
+  describe('once she forgot something', () => {
+    const forgotten: ChatEntry[] = [
+      { id: '1.0', kind: 'user', text: 'Forget the Bob one' },
+      { id: '2.0', kind: 'action', text: 'Forgot memory 1' },
+      { id: '2.1', kind: 'reply', text: 'Forgotten.' },
+    ];
+    const closing = 'Your next message starts a new chat, so what she forgot is not sent again.';
+
+    it('says under her reply, in every window, that the next message starts a new chat, which it does', async () => {
+      const { chat, emit } = fakeChat();
+      const { assistant } = fakeAssistant();
+      const her = within(render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="companion" />).container);
+      const world = within(render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="world" />).container);
+      await act(async () => undefined);
+      const shown = (panel: typeof her) => [...panel.getByRole('list', { name: 'Conversation' }).querySelectorAll('li')].map((li) => li.textContent);
+      await emit({ type: 'settled', view: { entries: forgotten, turn: null, closed: true }, problem: null, returned: null });
+      for (const panel of [her, world]) expect(shown(panel)).toEqual(['Forget the Bob one', 'Forgot memory 1', 'Forgotten.', closing]);
+      await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Thanks' }, newChat: true });
+      for (const panel of [her, world]) expect(shown(panel)).toEqual(['Thanks', '']);
+    });
+
+    it('says so in a window opened afterwards, as after a restart', async () => {
+      await show(fakeChat(stored(forgotten, true)).chat);
+      expect(lines()).toEqual(['Forget the Bob one', 'Forgot memory 1', 'Forgotten.', closing]);
+    });
+
+    it('says so only once her reply has settled, also in a window opened while she finishes it', async () => {
+      const finishing: ChatSnapshot = { entries: [], turn: { lines: forgotten.slice(0, 2), streaming: 'Forgot' }, closed: true, seq: 3 };
+      const { chat, emit } = fakeChat(finishing);
+      await show(chat);
+      expect(lines()).toEqual(['Forget the Bob one', 'Forgot memory 1', 'Forgot']);
+      await emit({ type: 'settled', view: { entries: forgotten, turn: null, closed: true }, problem: null, returned: null });
+      expect(lines()).toEqual(['Forget the Bob one', 'Forgot memory 1', 'Forgotten.', closing]);
+    });
   });
 
   it('New chat asks main to start one', async () => {
@@ -292,5 +330,57 @@ describe('voice in the chat', () => {
     await act(async () => undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Voice settings…' }));
     expect(setup).toEqual(['setup']);
+  });
+});
+
+describe('a remembered line', () => {
+  const memory = (id: number): Memory => ({ id, text: 'Likes oat milk', kind: 'preference', createdAt: 1, updatedAt: 1 });
+
+  function fakeMemory(initial: readonly Memory[]) {
+    let listener: ((list: readonly Memory[]) => void) | null = null;
+    const removed: number[] = [];
+    const undone: number[] = [];
+    const link: MemoryLink = {
+      list: async () => initial,
+      edit: async () => ({ ok: false, error: 'not-found' }),
+      remove: async (id) => void removed.push(id),
+      undo: async (id) => void undone.push(id),
+      forgetAll: async () => undefined,
+      onChange: (l) => {
+        listener = l;
+        return () => (listener = null);
+      },
+    };
+    return { link, removed, undone, change: (list: readonly Memory[]) => act(async () => listener?.(list)) };
+  }
+
+  const chip: ChatEntry = { id: '3.0', kind: 'action', text: 'Remembered: Likes oat milk', memoryId: 7 };
+
+  it('offers Undo while the memory exists, which takes the save back without ending the conversation', async () => {
+    const { chat } = fakeChat(stored([chip]));
+    const { link, removed, undone } = fakeMemory([memory(7)]);
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" memory={link} />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(undone).toEqual([7]);
+    expect(removed).toEqual([]);
+  });
+
+  it('shows it removed, without Undo, once the memory is gone from anywhere', async () => {
+    const { chat } = fakeChat(stored([chip]));
+    const { link, change } = fakeMemory([memory(7)]);
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" memory={link} />);
+    await act(async () => undefined);
+    await change([]);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(lines()).toContain('Remembered: Likes oat milkRemoved');
+  });
+
+  it('offers no Undo for another memory’s line, nor without a memory link', async () => {
+    const { chat } = fakeChat(stored([{ ...chip, memoryId: 8 }]));
+    const { link } = fakeMemory([memory(7)]);
+    render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" memory={link} />);
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });

@@ -55,11 +55,12 @@ export const CONVERSATION_TIMEOUT_MS: Readonly<Record<ConversationMode, number>>
   talking: 10 * 60_000,
 };
 
+/** None reads like a mode (Coding, Studying, Working, Relaxing): her state shows next to the mode you chose. */
 export const STATE_LABELS: Readonly<Record<AvatarState, string>> = {
-  idle: 'Relaxing',
+  idle: 'Hanging out',
   greeting: 'Saying hello',
   exploring: 'Exploring',
-  working: 'Working',
+  working: 'Busy',
   reading: 'Reading',
   interacting: 'Playing',
   celebrating: 'Celebrating',

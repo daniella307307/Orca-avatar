@@ -183,7 +183,7 @@ test('the tray holds only working items, and Start on login writes and removes t
   await expect.poll(async () => (await readTrayMenu(pid))?.entries.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
   const menu = (await readTrayMenu(pid))!;
   const labels = menu.entries.filter((e) => e.type !== 'separator').map((e) => e.label);
-  expect(labels).toEqual(['Open world', 'Show companion', 'Greet me at startup', 'Voice…', expect.stringMatching(/^Start on login/), expect.stringMatching(/^Set up a keyboard shortcut…/), 'Quit']);
+  expect(labels).toEqual(['Open world', 'Show companion', 'Greet me at startup', 'Mode', 'None', 'Coding', 'Studying', 'Working', 'Relaxing', 'Privacy and memory…', 'Voice…', expect.stringMatching(/^Start on login/), expect.stringMatching(/^Set up a keyboard shortcut…/), 'Quit']);
 
   const entry = path.join(shell.profile.configHome, 'autostart', 'com.orca.app.desktop');
   const login = menu.entries.find((e) => e.label.startsWith('Start on login'))!;

@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { MODULE_NAMES } from '../../src/app/modules';
 import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
-import { createAssistant } from './assistant/assistant';
+import { PAUSE_NAMES, PAUSE_SCOPES, describePause, PAUSE_FIELDS } from '../../src/context/privacy';
+import { createContext } from './context/context';
+import { createMemory } from './context/memory';
+import { createAssistant, PRUNE_EVERY_MS } from './assistant/assistant';
 import { createCredentials } from './assistant/credentials';
 import { frozenPrefix, PERSONA } from './assistant/prompt';
 import { createScriptedProvider, demoScript } from './assistant/scripted';
@@ -75,7 +78,18 @@ if (!app.requestSingleInstanceLock()) {
     // Closed at exit, when no IPC or window event can still write.
     process.on('exit', () => db.close());
     const hub = createStateHub({ kv: db.kv, modules: MODULE_NAMES });
+    // The timeline ages on the schedule conversations use (now, hourly and on wake), whether or not recording is on.
+    hub.prune();
+    const pruning = setInterval(() => hub.prune(), PRUNE_EVERY_MS);
     const settings = createShellSettings(db.kv);
+    const context = createContext({
+      kv: db.kv,
+      publish: (key, value) => hub.publish(key, value),
+      say: (text) => hub.broadcast(IPC.say, { text }),
+      changed: () => tray?.refresh(),
+      recording: (on) => hub.setRecording(on),
+      memoryPaused: endConversation,
+    });
 
     const windows = {
       preloadPath: path.join(resources, 'desktop/out/preload.cjs'),
@@ -104,6 +118,14 @@ if (!app.requestSingleInstanceLock()) {
     }
     publishCompanion();
 
+    const memory = createMemory({
+      table: db.memories,
+      paused: () => context.paused('memory'),
+      guessMood: () => context.privacy().guessMood,
+      changed: (list) => hub.broadcast(IPC.memoryChanged, list),
+      withdrawn: endConversation,
+    });
+
     const reminders: Reminders = createReminders({
       table: db.reminders,
       fire: createReminderNotices({
@@ -125,6 +147,8 @@ if (!app.requestSingleInstanceLock()) {
       scripted: process.env['ORCA_E2E_ASSISTANT'] === 'scripted' ? createScriptedProvider(demoScript(Date.now), { wordMs: 60 }) : null,
       reminders,
       openWorld: (route) => world.show(route),
+      context,
+      memory,
       update: (key, value) => hub.update(key, value),
       celebrate: () => hub.raise({ type: 'task.completed' }),
       emit: (event) => {
@@ -133,6 +157,10 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     void assistant.start();
+    // What the person took back must not be sent again, and every request resends the whole conversation.
+    function endConversation() {
+      assistant.engine.newChat().catch((error: unknown) => console.error('[orca] the conversation could not be ended', error));
+    }
 
     const scripted = process.env['ORCA_E2E_VOICE'] === 'scripted';
     const { catalog, allowUnverified } = loadCatalog(process.env, (file) => readFileSync(file, 'utf8'));
@@ -164,6 +192,8 @@ if (!app.requestSingleInstanceLock()) {
       assistant,
       companion,
       voice,
+      context,
+      memory,
       openWorld,
       startupGreeting: (sender) => {
         const greet = greetPending && companion.owns(sender);
@@ -186,6 +216,16 @@ if (!app.requestSingleInstanceLock()) {
         setUp: () => world.show('/shortcut'),
         remove: () => void keybinding.remove(),
       },
+      mode: { get: () => context.mode().mode, set: (mode) => void context.setMode(mode, 'tray') },
+      privacy: {
+        modesOn: () => context.privacy().modes,
+        pauses: () =>
+          PAUSE_SCOPES.flatMap((scope) => {
+            const pause = context.privacy()[PAUSE_FIELDS[scope]];
+            return pause !== null && context.paused(scope) ? [{ label: `${PAUSE_NAMES[scope]} paused ${describePause(pause, Date.now())}`, resume: () => context.resume(scope) }] : [];
+          }),
+        openPanel: () => world.show('/privacy'),
+      },
       voice: {
         phase: () => voice.status().phase,
         openSettings: () => world.show('/voice'),
@@ -197,6 +237,7 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     voice.onChange(() => tray?.refresh());
+    context.start();
     // Learns whether ORCA's shortcut is already set up, so the tray can offer to remove it. Only reads.
     void keybinding.status();
 
@@ -208,12 +249,21 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (action === 'world') world.show();
 
-    // Timers stop counting during suspend, so the scheduler re-checks the wall clock when the machine wakes, and retention with it.
-    powerMonitor.on('resume', () => reminders.check());
-    powerMonitor.on('unlock-screen', () => reminders.check());
-    powerMonitor.on('resume', () => assistant.prune());
+    // Timers stop counting during suspend, so reminders and pauses re-check the wall clock when the machine wakes, and retention with them.
+    const recheck = () => {
+      reminders.check();
+      context.check();
+    };
+    powerMonitor.on('resume', recheck);
+    powerMonitor.on('unlock-screen', recheck);
+    powerMonitor.on('resume', () => {
+      assistant.prune();
+      hub.prune();
+    });
     app.on('before-quit', () => {
+      clearInterval(pruning);
       assistant.stop();
+      context.stop();
       voice.stop();
     });
     // Fires what came due while ORCA was not running, then keeps watch with every window closed.

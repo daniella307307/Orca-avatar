@@ -13,6 +13,8 @@ const InboxPage = lazy(() => import('../modules/inbox/InboxPage'));
 const MuseWorld = lazy(() => import('../avatar/world/MuseWorld'));
 const ShortcutPage = lazy(() => import('./ShortcutPage'));
 const VoicePage = lazy(() => import('../voice/VoicePage'));
+const PrivacyPage = lazy(() => import('../context/PrivacyPage'));
+const MemoryPage = lazy(() => import('../context/MemoryPage'));
 
 const page = (node: React.ReactNode) => <Suspense fallback={null}>{node}</Suspense>;
 
@@ -33,6 +35,8 @@ const router = createBrowserRouter([
       // The GNOME shortcut confirmation exists only in the desktop app; in a browser this path is not found.
       ...(platform.kind === 'desktop' ? [{ path: '/shortcut', element: page(<ShortcutPage link={platform.desktop.shortcut} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/voice', element: page(<VoicePage link={platform.desktop.voice} />) }] : []),
+      ...(platform.kind === 'desktop' ? [{ path: '/privacy', element: page(<PrivacyPage link={platform.desktop.context} />) }] : []),
+      ...(platform.kind === 'desktop' ? [{ path: '/memory', element: page(<MemoryPage memory={platform.desktop.memory} context={platform.desktop.context} chat={platform.desktop.chat} />) }] : []),
     ],
   },
 ]);

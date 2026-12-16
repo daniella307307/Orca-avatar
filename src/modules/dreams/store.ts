@@ -13,7 +13,7 @@ interface DreamState {
   remove(id: string): void;
 }
 
-/** Wishes and goals. Ticking one off tells the avatar a dream came true; the wish itself never leaves this store. */
+/** Wishes and goals. Ticking one off tells the avatar a dream came true. A wish goes to Claude only through her dream tools, when she adds one or looks for one to mark as come true. */
 export const useDreams = shareStore(create<DreamState>()(
   persist(
     (set, get) => ({

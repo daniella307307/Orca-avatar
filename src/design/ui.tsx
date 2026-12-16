@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ComponentPropsWithRef, type InputHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useOverlayLayer } from './overlays';
 import s from './ui.module.css';
 
 type Variant = 'primary' | 'secondary' | 'ghost';
 
-export function Button({ variant = 'secondary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+export function Button({ variant = 'secondary', className = '', ...props }: ComponentPropsWithRef<'button'> & { variant?: Variant }) {
   return <button type="button" className={`${s.button} ${s[variant]} ${className}`} {...props} />;
 }
 

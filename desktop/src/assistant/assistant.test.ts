@@ -1,5 +1,7 @@
 // @vitest-environment node
 import type Anthropic from '@anthropic-ai/sdk';
+import { createContext } from '../context/context';
+import { createMemory } from '../context/memory';
 import { AuthenticationError } from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEvent } from '../../../src/platform/contract';
@@ -56,6 +58,8 @@ const deps = (): AssistantDeps => ({
   scripted: null,
   reminders,
   openWorld: () => {},
+  context: createContext({ kv: db.kv, publish: () => {} }),
+  memory: createMemory({ table: db.memories, paused: () => false, guessMood: () => true, changed: () => {}, withdrawn: () => {} }),
   update: () => {},
   celebrate: () => {},
   emit: (event) => events.push(event),
@@ -147,7 +151,7 @@ describe('retention while ORCA stays open', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let now = Date.UTC(2026, 11, 1, 9);
     const timed = createAssistant({ ...deps(), clock: () => now });
-    const conversation = (id: string) => db.conversations.open({ id, startedAt: now, lastAt: now, personaVersion: '2', prefixHash: 'h', model: 'claude-opus-5-5' });
+    const conversation = (id: string) => db.conversations.start({ id, startedAt: now, lastAt: now, personaVersion: '2', prefixHash: 'h', model: 'claude-opus-5-5' });
 
     conversation('quiet');
     await timed.start();

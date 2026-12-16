@@ -33,6 +33,8 @@ function register(hub: Partial<StateHub>, rest: Partial<IpcDeps> = {}) {
     assistant: {} as IpcDeps['assistant'],
     companion: {} as IpcDeps['companion'],
     voice: {} as IpcDeps['voice'],
+    context: {} as IpcDeps['context'],
+    memory: {} as IpcDeps['memory'],
     openWorld: () => undefined,
     startupGreeting: () => false,
     ...rest,

@@ -161,7 +161,7 @@ describe('reminders table', () => {
 });
 
 describe('conversations', () => {
-  const conversation = (id: string, at: number) => ({ id, startedAt: at, lastAt: at, personaVersion: '1', prefixHash: 'abc', model: 'claude-opus-5-5' });
+  const conversation = (id: string, at: number) => ({ id, startedAt: at, lastAt: at, personaVersion: '1', prefixHash: 'abc', model: 'claude-opus-5-5', closedAt: null });
   const stats = (startedAt: number) => ({ startedAt, firstTextMs: 900, totalMs: 1500, requests: 1, usage: { input: 10, cacheRead: 2000, cacheWrite: 30, output: 40 }, outcome: 'done' as const });
   const said = (role: 'user' | 'assistant' | 'system', text: string) => ({
     role,
@@ -185,14 +185,13 @@ describe('conversations', () => {
     expect(db.reminders.pending().map((r) => r.text)).toEqual(['stretch']);
     expect(db.conversations.latest()).toBeNull();
     db.close();
-    expect(userVersion(file)).toBe(3);
+    expect(userVersion(file)).toBe(SCHEMA_VERSION);
   });
 
   it('stores a turn’s messages in order with its stats, and moves the conversation’s last time', () => {
     const file = path.join(temp, 'orca.db');
     const db = openDatabase(file);
-    db.conversations.open(conversation('c1', 100));
-    db.conversations.open({ ...conversation('c1', 999), model: 'other' });
+    db.conversations.start(conversation('c1', 100));
     db.conversations.commitTurn('c1', stats(100), [said('user', 'hi'), said('system', 'context'), said('assistant', 'hello')], 160);
     db.close();
 
@@ -214,29 +213,47 @@ describe('conversations', () => {
 
   it('keeps a turn whole: a message that cannot be stored rolls the turn back', () => {
     const db = openDatabase(':memory:');
-    db.conversations.open(conversation('c1', 100));
+    db.conversations.start(conversation('c1', 100));
     expect(() => db.conversations.commitTurn('c1', stats(100), [said('user', 'hi'), { ...said('user', 'x'), role: 'tool' as 'user' }], 200)).toThrow(/CHECK constraint/);
     expect(db.conversations.messages('c1')).toEqual([]);
     expect(db.conversations.latest()?.lastAt).toBe(100);
     db.close();
   });
 
-  it('lists the most recently active conversation first', () => {
+  it('keeps at most one conversation open: starting one closes the rest, and the file refuses a second', () => {
+    const file = path.join(temp, 'orca.db');
+    const db = openDatabase(file);
+    db.conversations.start(conversation('first', 500));
+    db.conversations.start(conversation('second', 100));
+    db.close();
+    const raw = new DatabaseSync(file);
+    expect(raw.prepare('SELECT id, closed_at FROM conversations ORDER BY id').all()).toEqual([
+      { id: 'first', closed_at: 100 },
+      { id: 'second', closed_at: null },
+    ]);
+    expect(() =>
+      raw.prepare("INSERT INTO conversations (id, started_at, last_at, persona_version, prefix_hash, model) VALUES ('third', 1, 1, '1', 'abc', 'claude-opus-5-5')").run(),
+    ).toThrow(/UNIQUE constraint/);
+    raw.close();
+  });
+
+  it('shows the open conversation, else the one started last, whatever their times say', () => {
     const db = openDatabase(':memory:');
-    db.conversations.open(conversation('old', 100));
-    db.conversations.open(conversation('new', 200));
+    db.conversations.start(conversation('old', 500));
+    db.conversations.start(conversation('new', 100));
+    db.conversations.commitTurn('old', stats(900), [said('user', 'late')], 900);
     expect(db.conversations.latest()?.id).toBe('new');
-    db.conversations.commitTurn('old', stats(300), [said('user', 'back')], 300);
-    expect(db.conversations.latest()?.id).toBe('old');
+    db.conversations.close('new', 200);
+    expect(db.conversations.latest()).toMatchObject({ id: 'new', closedAt: 200 });
     db.close();
   });
 
   it('deletes whole conversations before a cutoff, with their messages and turns', () => {
     const file = path.join(temp, 'orca.db');
     const db = openDatabase(file);
-    db.conversations.open(conversation('old', 100));
+    db.conversations.start(conversation('old', 100));
     db.conversations.commitTurn('old', stats(100), [said('user', 'old words')], 150);
-    db.conversations.open(conversation('live', 500));
+    db.conversations.start(conversation('live', 500));
     db.conversations.commitTurn('live', stats(500), [said('user', 'new words')], 550);
     expect(db.conversations.deleteBefore(200)).toBe(1);
     expect(db.conversations.exists('old')).toBe(false);
@@ -253,7 +270,7 @@ describe('conversations', () => {
     const file = path.join(dir, 'orca.db');
     const secret = 'my-unmistakable-diary-word';
     const writer = openDatabase(file);
-    writer.conversations.open(conversation('c1', 100));
+    writer.conversations.start(conversation('c1', 100));
     writer.conversations.commitTurn('c1', stats(100), [said('user', secret.repeat(40))], 150);
     // Closing checkpoints the log, so the words are in the database file itself before the delete.
     writer.close();
@@ -263,5 +280,118 @@ describe('conversations', () => {
     expect(db.conversations.latest()).toBeNull();
     db.close();
     for (const name of readdirSync(dir)) expect(readFileSync(path.join(dir, name)).includes(secret)).toBe(false);
+  });
+
+  it('upgrades a version 3 file, keeping its conversations', () => {
+    const file = path.join(temp, 'orca.db');
+    const old = openDatabase(file);
+    old.conversations.start(conversation('c1', 100));
+    old.close();
+    const raw = new DatabaseSync(file);
+    raw.exec('DROP TABLE memories; DROP INDEX IF EXISTS conversations_open; ALTER TABLE conversations DROP COLUMN closed_at; PRAGMA user_version = 3;');
+    raw.close();
+    const db = openDatabase(file);
+    expect(db.conversations.exists('c1')).toBe(true);
+    expect(db.memories.list()).toEqual([]);
+    db.close();
+    expect(userVersion(file)).toBe(SCHEMA_VERSION);
+  });
+
+  it('upgrades a version 4 file to schema 5, keeping its conversation open', () => {
+    const file = path.join(temp, 'orca.db');
+    const old = openDatabase(file);
+    old.conversations.start(conversation('c1', 100));
+    old.close();
+    const raw = new DatabaseSync(file);
+    raw.exec('DROP INDEX IF EXISTS conversations_open; ALTER TABLE conversations DROP COLUMN closed_at; PRAGMA user_version = 4;');
+    raw.close();
+    const db = openDatabase(file);
+    expect(db.conversations.latest()).toEqual(conversation('c1', 100));
+    db.close();
+    expect(userVersion(file)).toBe(5);
+    expect(SCHEMA_VERSION).toBe(5);
+  });
+
+  it('upgrades a version 4 file with several conversations, leaving open only the one the old code continued', () => {
+    const file = path.join(temp, 'orca.db');
+    openDatabase(file).close();
+    const raw = new DatabaseSync(file);
+    raw.exec('DROP INDEX IF EXISTS conversations_open; ALTER TABLE conversations DROP COLUMN closed_at; PRAGMA user_version = 4;');
+    const insert = raw.prepare("INSERT INTO conversations (id, started_at, last_at, persona_version, prefix_hash, model) VALUES (?, ?, ?, '1', 'abc', 'claude-opus-5-5')");
+    insert.run('older', 100, 300);
+    insert.run('continued', 400, 500);
+    insert.run('started-after-the-clock-went-back', 50, 100);
+    raw.close();
+    const db = openDatabase(file);
+    const reader = new DatabaseSync(file, { readOnly: true });
+    expect(reader.prepare('SELECT id FROM conversations WHERE closed_at IS NULL').all()).toEqual([{ id: 'continued' }]);
+    reader.close();
+    expect(db.conversations.latest()?.id).toBe('continued');
+    db.conversations.close('continued', 600);
+    expect(db.conversations.latest()?.id).toBe('continued');
+    db.close();
+  });
+
+  it('closes a conversation once, and it stays closed after a restart', () => {
+    const file = path.join(temp, 'orca.db');
+    const db = openDatabase(file);
+    db.conversations.start(conversation('c1', 100));
+    db.conversations.close('c1', 200);
+    db.conversations.close('c1', 300);
+    db.close();
+    const again = openDatabase(file);
+    expect(again.conversations.latest()).toEqual({ ...conversation('c1', 100), closedAt: 200 });
+    again.close();
+  });
+});
+
+describe('memories', () => {
+  it('are stored with their kind and times, oldest first, and survive a restart', () => {
+    const file = path.join(temp, 'orca.db');
+    const db = openDatabase(file);
+    const a = db.memories.add('Likes oat milk', 'preference', 10);
+    const b = db.memories.add('Has a cat called Pixel', 'fact', 20);
+    expect(db.memories.edit(a, 'Likes oat milk in coffee', 30)).toBe(true);
+    db.close();
+    const again = openDatabase(file);
+    expect(again.memories.list()).toEqual([
+      { id: a, text: 'Likes oat milk in coffee', kind: 'preference', createdAt: 10, updatedAt: 30 },
+      { id: b, text: 'Has a cat called Pixel', kind: 'fact', createdAt: 20, updatedAt: 20 },
+    ]);
+    expect(again.memories.count()).toBe(2);
+    again.close();
+  });
+
+  it('refuse a kind outside the three', () => {
+    const db = openDatabase(':memory:');
+    expect(() => db.memories.add('x', 'secret' as 'fact', 1)).toThrow(/CHECK constraint/);
+    db.close();
+  });
+
+  it('never reuse an id, so an old Undo cannot reach a newer memory', () => {
+    const db = openDatabase(':memory:');
+    const first = db.memories.add('one', 'fact', 1);
+    expect(db.memories.remove(first)).toBe(true);
+    expect(db.memories.add('two', 'fact', 2)).toBeGreaterThan(first);
+    expect(db.memories.remove(first)).toBe(false);
+    db.close();
+  });
+
+  it('are gone from the files on disk once deleted, edited away or all forgotten', () => {
+    const dir = path.join(temp, 'orca');
+    const file = path.join(dir, 'orca.db');
+    const words = ['deleted-unmistakable-phrase', 'edited-unmistakable-phrase', 'forgotten-unmistakable-phrase'];
+    const writer = openDatabase(file);
+    const gone = writer.memories.add(words[0]!.repeat(4), 'fact', 1);
+    const edited = writer.memories.add(words[1]!.repeat(4), 'fact', 1);
+    writer.memories.add(words[2]!.repeat(4), 'fact', 1);
+    writer.close();
+    expect(readFileSync(file).includes(words[0]!)).toBe(true);
+    const db = openDatabase(file);
+    db.memories.remove(gone);
+    db.memories.edit(edited, 'something else entirely', 2);
+    db.memories.removeAll();
+    db.close();
+    for (const name of readdirSync(dir)) for (const word of words) expect(readFileSync(path.join(dir, name)).includes(word)).toBe(false);
   });
 });

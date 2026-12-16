@@ -1,5 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { REMINDER_TEXT_MAX, type AddReminderResult, type Reminder, type ReminderError, type WorldRoute } from '../../../src/platform/contract';
+import { REMINDER_TEXT_MAX, type AddReminderResult, type SetModeResult, type Reminder, type ReminderError, type WorldRoute } from '../../../src/platform/contract';
+import { MEMORY_KINDS, MEMORY_PROBLEMS, MEMORY_TEXT_MAX, isMemoryKind, type MemoryKind } from '../../../src/context/memory';
+import { MODE_LABELS, MODES, type Mode } from '../../../src/context/model';
+import type { MemoryService } from '../context/memory';
 import type { DreamsEditor } from './dreams';
 import { localIso, parseInstant, shortTime } from './time';
 
@@ -9,6 +12,8 @@ export interface ToolDeps {
   readonly reminders: { add(raw: unknown): AddReminderResult; list(): readonly Reminder[] };
   readonly dreams: DreamsEditor;
   readonly openWorld: (route: WorldRoute) => void;
+  readonly context: { setMode(mode: Mode | null): SetModeResult };
+  readonly memory: Pick<MemoryService, 'remember' | 'forget'>;
 }
 
 /** A tool's answer: JSON for the model, and the line the chat shows when it did something. */
@@ -16,6 +21,8 @@ export interface ToolOutcome {
   readonly content: unknown;
   readonly isError: boolean;
   readonly note: string | null;
+  readonly memoryId?: number;
+  readonly closesConversation?: true;
 }
 
 interface Tool {
@@ -46,6 +53,7 @@ function defineTool<I>(
 
 const ok = (content: unknown, note: string | null): ToolOutcome => ({ content, isError: false, note });
 const failed = (content: unknown): ToolOutcome => ({ content, isError: true, note: null });
+const integer = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 /** Main's refusal codes, worded for the model so it can explain them. */
@@ -188,19 +196,98 @@ const completeDream = defineTool(
   },
 );
 
+const MODE_PROBLEMS = {
+  off: 'They have turned modes off in the privacy panel, so there is no mode to set. Tell them where to turn it back on if they want it.',
+  paused: 'They paused context, so ORCA is not noting anything they tell it. Tell them it can be resumed from the privacy panel or the tray.',
+} as const;
+
+const setMode = defineTool(
+  {
+    name: 'set_mode',
+    description:
+      'Set the mode they are in: coding, studying, working or relaxing, or none to clear it. Call this when they tell you what they are doing now, such as "I\'m coding now" or "I\'m done working", ' +
+      'in their words or spoken. The mode only tells you the context of what they say next; it is not a request to do anything else. Never set one from a guess.',
+    input_schema: {
+      type: 'object',
+      properties: { mode: { type: 'string', enum: [...MODES, 'none'], description: 'The mode they named, or none when they are done.' } },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+  },
+  (r) => (r['mode'] === 'none' ? { mode: null } : MODES.find((m) => m === r['mode']) ? { mode: r['mode'] as Mode } : null),
+  ({ mode }, { context }) => {
+    const result = context.setMode(mode);
+    if (!result.ok) return failed({ ok: false, error: result.error, detail: MODE_PROBLEMS[result.error] });
+    return ok({ ok: true, mode: result.state.mode ?? 'none' }, result.state.mode ? `Mode: ${MODE_LABELS[result.state.mode]}` : 'Mode cleared');
+  },
+);
+
+const remember = defineTool(
+  {
+    name: 'remember',
+    description:
+      'Save one short thing about them that is worth keeping across chats: a lasting fact or a preference, or a mood guess they confirmed. ' +
+      'Call this when they ask you to remember something, or share something plainly meant to be kept. They see every save in the chat and can undo it. ' +
+      `Write it as one plain line, at most ${MEMORY_TEXT_MAX} characters, such as "Likes oat milk in coffee". Never save health or medical details, passwords, keys or other secrets; the tool refuses them.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'What to remember, as one short line.' },
+        kind: { type: 'string', enum: [...MEMORY_KINDS], description: 'fact: something true about them. preference: something they like or want. mood: a guess about how they feel that they confirmed.' },
+      },
+      required: ['text', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['text']);
+    return t === null || !isMemoryKind(r['kind']) ? null : { text: t, kind: r['kind'] as MemoryKind };
+  },
+  (input, { memory }) => {
+    const result = memory.remember(input.text, input.kind);
+    if (!result.ok) return failed({ ok: false, error: result.error, detail: MEMORY_PROBLEMS[result.error] });
+    return { content: { ok: true, id: result.memory.id }, isError: false, note: `Remembered: ${result.memory.text}`, memoryId: result.memory.id };
+  },
+);
+
+const forget = defineTool(
+  {
+    name: 'forget',
+    description: 'Delete one saved memory. Call this when they ask you to forget something you saved. Use its id from the list of saved memories in the latest context note that listed them.',
+    input_schema: {
+      type: 'object',
+      properties: { id: { type: 'integer', description: 'The id of the memory, from the context note.' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const id = integer(r['id']);
+    return id === null ? null : { id };
+  },
+  (input, { memory }) => {
+    const result = memory.forget(input.id);
+    if (!result.ok) return failed({ ok: false, error: result.error, detail: MEMORY_PROBLEMS[result.error] });
+    // By id only: the turn is stored, and repeating the text here would keep a new copy of what she was asked to forget.
+    return { ...ok({ ok: true }, `Forgot memory ${input.id}`), closesConversation: true };
+  },
+);
+
 /**
  * Every tool she has, in a fixed order. The whole set is declared from a conversation's first
  * request: adding or reordering one would change the prefix that preserved thinking and the prompt
  * cache depend on, which starts a new conversation (the prefix hash changes).
  */
-const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream];
+const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream, setMode, remember, forget];
 
 export const TOOL_DEFINITIONS: readonly Anthropic.Beta.BetaTool[] = TOOLS.map((t) => t.definition);
 
 const byName = new Map(TOOLS.map((t) => [t.definition.name, t]));
 
-/** One `tool_use` block, run: its `tool_result` for the model, and the chat's line for it, if any. */
-export function runTool(block: Pick<Anthropic.Beta.BetaToolUseBlock, 'id' | 'name' | 'input'>, deps: ToolDeps): { result: Anthropic.Beta.BetaToolResultBlockParam; note: string | null } {
+export function runTool(
+  block: Pick<Anthropic.Beta.BetaToolUseBlock, 'id' | 'name' | 'input'>,
+  deps: ToolDeps,
+): Omit<ToolOutcome, 'content' | 'isError'> & { readonly result: Anthropic.Beta.BetaToolResultBlockParam } {
   const answer = (content: unknown, isError: boolean) => ({ type: 'tool_result' as const, tool_use_id: block.id, content: JSON.stringify(content), ...(isError ? { is_error: true } : {}) });
   const tool = byName.get(block.name);
   if (!tool) return { result: answer({ error: 'unknown-tool', name: block.name }, true), note: null };
@@ -213,5 +300,6 @@ export function runTool(block: Pick<Anthropic.Beta.BetaToolUseBlock, 'id' | 'nam
   }
   // Not run: the input does not match the schema. Answered as the docs say for unparseable input, so the model can retry.
   if (outcome === null) return { result: answer({ INVALID_JSON: JSON.stringify(block.input) }, true), note: null };
-  return { result: answer(outcome.content, outcome.isError), note: outcome.note };
+  const { content, isError, ...rest } = outcome;
+  return { result: answer(content, isError), ...rest };
 }

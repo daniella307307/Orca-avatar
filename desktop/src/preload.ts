@@ -81,6 +81,22 @@ const bridge: OrcaBridge = {
     onChange: (listener) => on(IPC.voiceChanged, listener),
     onSpeech: (listener) => on(IPC.voiceSpeech, listener),
   },
+  context: {
+    setMode: (mode) => invoke(IPC.contextSetMode, mode),
+    set: (flag, on) => invoke(IPC.contextSet, flag, on),
+    pause: (scope, choice) => invoke(IPC.contextPause, scope, choice),
+    resume: (scope) => invoke(IPC.contextResume, scope),
+    clearLog: () => invoke(IPC.contextClearLog),
+  },
+  memory: {
+    list: () => invoke(IPC.memoryList),
+    edit: (id, text) => invoke(IPC.memoryEdit, id, text),
+    remove: (id) => invoke(IPC.memoryRemove, id),
+    undo: (id) => invoke(IPC.memoryUndo, id),
+    forgetAll: () => invoke(IPC.memoryForgetAll),
+    onChange: (listener) => on(IPC.memoryChanged, listener),
+  },
+  onSay: (listener) => on(IPC.say, listener),
 };
 
 contextBridge.exposeInMainWorld('orca', bridge);

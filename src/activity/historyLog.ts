@@ -45,10 +45,12 @@ export const initialHistory: HistoryState = {
 
 const addUnique = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value]);
 
-function prune(state: HistoryState, now: number): Pick<HistoryState, 'entries' | 'moduleTime'> {
+/** Entries and module time past retention go; the counters milestones read stay. Folding prunes too, but history must also age while nothing is folded. */
+export function pruneHistory(state: HistoryState, now: number): HistoryState {
   const cutoff = now - RETENTION_DAYS * 86_400_000;
   const keepDay = dayKey(cutoff);
   return {
+    ...state,
     entries: state.entries.filter((e) => e.at >= cutoff).slice(-MAX_ENTRIES),
     moduleTime: Object.fromEntries(Object.entries(state.moduleTime).filter(([day]) => day >= keepDay)),
   };
@@ -63,14 +65,13 @@ const PRESENCE: ReadonlySet<ActivityEvent['type']> = new Set([
 /** Folds one activity record into history. */
 export function reduceHistory(state: HistoryState, { event, at }: ActivityRecord, modules: ModuleNames): HistoryState {
   const label = describeActivity(event, modules);
-  let next: HistoryState = { ...state };
+  const next: HistoryState = { ...state };
   if (PRESENCE.has(event.type)) next.daysActive = addUnique(state.daysActive, dayKey(at)).slice(-366);
   if (label) next.entries = [...state.entries, { id: crypto.randomUUID(), at, type: event.type, label }];
   if (event.type === 'route.changed') next.modulesVisited = addUnique(state.modulesVisited, event.module);
   if (event.type === 'avatar.interacted') next.interactions = addUnique(state.interactions, event.target);
   if (event.type === 'task.completed') next.tasksCompleted = state.tasksCompleted + 1;
-  next = { ...next, ...prune(next, at) };
-  return next;
+  return pruneHistory(next, at);
 }
 
 const startOfNextDay = (at: number) => {
@@ -146,4 +147,10 @@ export function closeWindow(log: ActivityLog, window: WindowId, at: number): Act
 /** Forgets the timeline and module time. A running span restarts at `now`, so time from before the clear is never written back. */
 export function clearLog(log: ActivityLog, now: number): ActivityLog {
   return { history: { ...log.history, entries: [], moduleTime: {} }, span: log.span && { ...log.span, since: now } };
+}
+
+export function pauseSpan(log: ActivityLog, at: number): ActivityLog {
+  const span = log.span;
+  if (!span || span.paused) return log;
+  return { history: addModuleTime(log.history, span.module, span.since, at), span: { ...span, paused: true } };
 }

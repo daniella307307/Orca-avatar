@@ -17,7 +17,7 @@ describe('the voice page', () => {
   it('says in plain words what stays on this computer and what goes to Claude', async () => {
     await show(absent());
     expect(screen.getByText(/No audio ever leaves it, and none is saved/)).toBeTruthy();
-    expect(screen.getByText(/only the text of what you said, as if you had typed it/)).toBeTruthy();
+    expect(screen.getByText(/the text of what you said and a note that you said it aloud, with the same context as a typed message/)).toBeTruthy();
     expect(screen.getByText('Stays on this computer:').closest('li')!.textContent).not.toMatch(/text/);
     expect(screen.getByText(/kept in your chat history on this computer/)).toBeTruthy();
     expect(screen.getByText(/open only while she is listening/)).toBeTruthy();

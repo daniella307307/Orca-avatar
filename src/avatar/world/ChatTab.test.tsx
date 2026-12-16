@@ -9,7 +9,7 @@ function desktopWith(entries: { id: string; kind: 'user' | 'reply'; text: string
   const listeners = new Set<(event: ChatEvent) => void>();
   const sent: string[] = [];
   const chat: ChatLink = {
-    view: async () => ({ entries, turn: null, seq: 3 }),
+    view: async () => ({ entries, turn: null, closed: false, seq: 3 }),
     send: async (text) => (sent.push(text), { ok: true }),
     stop: async () => undefined,
     newChat: async () => undefined,
@@ -35,7 +35,7 @@ describe('the world’s chat tab', () => {
     const { desktop, emit } = desktopWith([{ id: '1.0', kind: 'user', text: 'What should I wear?' }]);
     await show(desktop);
     expect(screen.getByText('What should I wear?')).toBeTruthy();
-    await emit({ type: 'thinking', entry: { id: '4.0', kind: 'user', text: 'Something pastel' }, seq: 4 });
+    await emit({ type: 'thinking', entry: { id: '4.0', kind: 'user', text: 'Something pastel' }, newChat: false, seq: 4 });
     expect(screen.getByText('Something pastel')).toBeTruthy();
     await emit({ type: 'streaming', text: 'How about the lilac set?', seq: 5 });
     expect(screen.getByText('How about the lilac set?')).toBeTruthy();

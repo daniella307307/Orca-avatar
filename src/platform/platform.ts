@@ -1,4 +1,4 @@
-import type { ActivityLink, AppInfo, AssistantLink, ChatLink, CompanionLink, OnceKey, ReminderLink, SharedStorage, ShortcutLink, VoiceLink, WorldRoute } from './contract';
+import type { ActivityLink, AppInfo, AssistantLink, ChatLink, CompanionLink, ContextLink, MemoryLink, OnceKey, ReminderLink, Said, SharedStorage, ShortcutLink, VoiceLink, WorldRoute } from './contract';
 
 /** Capabilities that exist only inside the Electron shell. */
 export interface DesktopCapabilities {
@@ -20,6 +20,9 @@ export interface DesktopCapabilities {
   readonly companion: CompanionLink;
   /** Talking to her out loud. Speech is processed on this computer; only text goes to Claude. */
   readonly voice: VoiceLink;
+  readonly context: ContextLink;
+  readonly memory: MemoryLink;
+  onSay(listener: (said: Said) => void): () => void;
 }
 
 /**

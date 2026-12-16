@@ -3,7 +3,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { advanceTurn } from '../../../src/companion/chat/model';
 import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView, type ReturnedMessage } from '../../../src/platform/contract';
 import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
-import { contextNote, type Names, type Prefix, type TurnMode } from './prompt';
+import { contextNote, type Names, type NoteSource, type Prefix, type TurnMode } from './prompt';
 import { ProviderError, replyText, type Provider } from './provider';
 import { runTool, type ToolDeps } from './tools';
 
@@ -31,6 +31,7 @@ export interface EngineDeps {
   /** Where replies come from, asked at every turn so a key saved meanwhile counts; null without credentials. */
   readonly provider: () => Provider | null;
   readonly names: () => Names;
+  readonly notes: () => NoteSource;
   readonly tools: ToolDeps;
   readonly retentionDays: () => number;
   /** To every window: what the companion shows while a turn runs. */
@@ -60,6 +61,11 @@ export interface ConversationEngine {
 
 type Param = Anthropic.Beta.BetaMessageParam;
 
+interface StoredConversation {
+  readonly row: ConversationRow;
+  readonly messages: MessageRow[];
+}
+
 const toParam = (row: MessageRow): Param => ({ role: row.role, content: JSON.parse(row.content) }) as Param;
 
 /**
@@ -75,6 +81,16 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
   let live: ChatTurn | null = null;
   /** The number of the last event sent. */
   let seq = 0;
+  /** What the last kept note listed. The mood switch changes which memories a list holds, so it is part of it. */
+  let listed: { readonly conversation: string; readonly revision: number; readonly guessMood: boolean } | null = null;
+  let closeOwed = false;
+
+  function closeOrOwe<T>(write: () => T): T {
+    closeOwed = true;
+    const result = write();
+    closeOwed = false;
+    return result;
+  }
 
   /** Sends an event to every window, numbered, and keeps the live turn in step with it. */
   function publish(event: ChatEventBody): void {
@@ -84,18 +100,28 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
 
   const sameBinding = (row: ConversationRow) => row.personaVersion === prefix.personaVersion && row.prefixHash === prefix.hash && row.model === deps.model();
 
-  /** The conversation the next message continues, or null when it starts a new one. */
-  function active(now: number): { readonly row: ConversationRow; readonly messages: MessageRow[] } | null {
+  function stored(): StoredConversation | null {
     const row = table.latest();
-    if (!row || !sameBinding(row)) return null;
-    const messages = table.messages(row.id);
-    if (messages.length > 0 && now - row.lastAt > IDLE_GAP_MS) return null;
-    return { row, messages };
+    return row && { row, messages: table.messages(row.id) };
   }
 
-  const freshRow = (now: number): ConversationRow => ({ id: newId(), startedAt: now, lastAt: now, personaVersion: prefix.personaVersion, prefixHash: prefix.hash, model: deps.model() });
+  function displayed(now: number): StoredConversation | null {
+    const conversation = stored();
+    if (!conversation || !sameBinding(conversation.row)) return null;
+    if (conversation.messages.length > 0 && now - conversation.row.lastAt > IDLE_GAP_MS) return null;
+    return conversation;
+  }
 
-  const shown = (): ChatView => ({ entries: chatEntries(active(clock())?.messages ?? []), turn: live });
+  function startConversation(now: number): ConversationRow {
+    const row: ConversationRow = { id: newId(), startedAt: now, lastAt: now, personaVersion: prefix.personaVersion, prefixHash: prefix.hash, model: deps.model(), closedAt: null };
+    table.start(row);
+    return row;
+  }
+
+  function shown(): ChatView {
+    const conversation = displayed(clock());
+    return { entries: chatEntries(conversation?.messages ?? []), turn: live, closed: conversation !== null && conversation.row.closedAt !== null };
+  }
 
   /** The view a turn settles with, or null when the conversation cannot be read: the turn settles either way, so no window is left busy. */
   function readable(): ChatView | null {
@@ -114,9 +140,10 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
 
   async function turn(text: string, mode: TurnMode, provider: Provider, signal: AbortSignal): Promise<{ outcome: TurnOutcome; kept: boolean }> {
     const startedAt = clock();
-    const current = active(startedAt);
+    const onScreen = displayed(startedAt);
+    const current = !closeOwed && onScreen?.row.closedAt === null ? onScreen : null;
     if (!current) prune();
-    const row = current?.row ?? freshRow(startedAt);
+    const row = current?.row ?? closeOrOwe(() => startConversation(startedAt));
     const sent: Param[] = (current?.messages ?? []).map(toParam);
     const kept: NewMessage[] = [];
     const keep = (message: Param, display: readonly DisplayLine[] | null, usage: unknown = null) => {
@@ -128,9 +155,13 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
       keep({ role: 'assistant', content }, said ? [{ kind: 'reply', text: said }] : null, usage);
     };
 
-    publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text } });
+    publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text }, newChat: current === null });
     keep({ role: 'user', content: [{ type: 'text', text }] }, [{ kind: 'user', text }]);
-    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode) }, null);
+    const source = deps.notes();
+    const { memory } = source;
+    const list = !memory.paused && (listed?.conversation !== row.id || listed.revision !== memory.revision || listed.guessMood !== source.guessMood);
+    const noteMemory = memory.paused ? ({ state: 'paused' } as const) : list ? ({ state: 'list', items: memory.items } as const) : null;
+    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode, { mode: source.mode, guessMood: source.guessMood, memory: noteMemory }) }, null);
 
     let usage = NO_USAGE;
     let requests = 0;
@@ -189,7 +220,8 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
           if (calls.length === 0) break;
           assistant(reply.content, reply.rawUsage);
           const results = calls.map((call) => runTool(call, deps.tools));
-          const notes = results.flatMap(({ note }) => (note === null ? [] : [{ kind: 'action' as const, text: note }]));
+          if (results.some((r) => r.closesConversation)) closeOrOwe(() => table.close(row.id, clock()));
+          const notes = results.flatMap(({ note, memoryId }) => (note === null ? [] : [{ kind: 'action' as const, text: note, ...(memoryId === undefined ? {} : { memoryId }) }]));
           for (const [i, note] of notes.entries()) publish({ type: 'action', entry: { id: `pending-${startedAt}-${requests}-${i}`, ...note } });
           keep({ role: 'user', content: results.map(({ result }) => result) }, notes);
           continue rounds;
@@ -202,8 +234,9 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
 
     // Nothing of hers to show: the turn is not kept, and the message goes back to the input.
     const keepTurn = kept.some((m) => m.role === 'assistant');
+    // Only a kept turn's note stays with her, and a pause told her not to use the list, so resuming sends it again.
+    if (keepTurn) listed = memory.paused ? null : list ? { conversation: row.id, revision: memory.revision, guessMood: source.guessMood } : listed;
     const endedAt = clock();
-    table.open(row);
     table.commitTurn(row.id, { startedAt, firstTextMs, totalMs: endedAt - startedAt, requests, usage, outcome }, keepTurn ? kept : [], endedAt);
     return { outcome, kept: keepTurn };
   }
@@ -248,8 +281,9 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
     stop: () => running?.controller.abort(),
     async newChat() {
       await settle();
-      const now = clock();
-      if (active(now)?.messages.length) table.open(freshRow(now));
+      closeOrOwe(() => {
+        if (stored()?.messages.length) startConversation(clock());
+      });
       publish({ type: 'reset', view: shown() });
     },
     async deleteAll() {

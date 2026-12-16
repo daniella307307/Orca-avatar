@@ -5,6 +5,9 @@
  * until they agree.
  */
 import type { ActivityRecord } from '../activity/events';
+import { CONTEXT_LOG_KEY, MODE_KEY, type Mode, type ModeState } from '../context/model';
+import type { Memory, MemoryError } from '../context/memory';
+import { PRIVACY_KEY, type PauseChoice, type PauseScope, type PrivacyFlag } from '../context/privacy';
 
 export interface AppInfo {
   readonly name: string;
@@ -45,7 +48,7 @@ export type StateAck =
 export const COMPANION_SHOWN_KEY = 'orca.companion.shown';
 
 /** Keys only the main process writes. Windows read them and follow its broadcasts. */
-export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY];
+export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY, MODE_KEY, CONTEXT_LOG_KEY, PRIVACY_KEY];
 
 /** Storage keys windows may use. Main refuses anything else, so a page cannot touch shell settings. */
 export const SHARED_KEY = /^orca\.[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -93,7 +96,7 @@ export type ShortcutError = 'unavailable' | 'bad-binding' | 'unreadable' | 'fail
 export type ShortcutResult = { readonly ok: true; readonly status: ShortcutStatus } | { readonly ok: false; readonly error: ShortcutError };
 
 /** World pages main may open on its own: a notification click, a tray item, her `open_world` tool. */
-export const WORLD_ROUTES = ['/', '/diary', '/dreams', '/inbox', '/muse', '/shortcut', '/voice'] as const;
+export const WORLD_ROUTES = ['/', '/diary', '/dreams', '/inbox', '/muse', '/shortcut', '/voice', '/privacy', '/memory'] as const;
 export type WorldRoute = (typeof WORLD_ROUTES)[number];
 
 /** One line of the chat, as the companion shows it. Main derives these from what it stored; pages never see the API's content. */
@@ -102,6 +105,8 @@ export interface ChatEntry {
   /** `action`: something she did with a tool, such as setting a reminder. */
   readonly kind: 'user' | 'reply' | 'action';
   readonly text: string;
+  /** Only on a line that saved a memory, so it can offer Undo while that memory exists. */
+  readonly memoryId?: number;
 }
 
 /** A turn while she answers it: their message, her finished lines and actions, and the reply she is writing. */
@@ -115,6 +120,8 @@ export interface ChatView {
   readonly entries: readonly ChatEntry[];
   /** The turn she is answering, or null when she is not. */
   readonly turn: ChatTurn | null;
+  /** She forgot a memory in this conversation: it stays shown until the next message, which starts a new one. */
+  readonly closed: boolean;
 }
 
 /** The view a window opens with. It holds every event up to number `seq`, so the window applies only later ones. */
@@ -147,13 +154,11 @@ export interface ReturnedMessage {
   readonly to: OrcaWindow;
 }
 
-/** What main tells every window while a turn runs. */
 export type ChatEventBody =
-  /** She started on a turn: `entry` is the person's message. */
-  | { readonly type: 'thinking'; readonly entry: ChatEntry }
+  /** She started on a turn: `entry` is the person's message, and `newChat` says the turn began a new conversation, so the chat shown starts over. */
+  | { readonly type: 'thinking'; readonly entry: ChatEntry; readonly newChat: boolean }
   /** The reply she is writing now, whole each time (a retried request can take text back). A tool use ends it. */
   | { readonly type: 'streaming'; readonly text: string }
-  /** She used a tool. */
   | { readonly type: 'action'; readonly entry: ChatEntry }
   /**
    * The turn is over. `view` is what is stored now, or null when main could not read it: the page then keeps the
@@ -270,6 +275,16 @@ export interface VoiceSpeech {
   readonly last: boolean;
 }
 
+/** Why main did not set a mode: modes are turned off, or context is paused and the change came from her. */
+export type SetModeResult = { readonly ok: true; readonly state: ModeState } | { readonly ok: false; readonly error: 'off' | 'paused' };
+
+export type MemoryEditResult = { readonly ok: true; readonly memory: Memory } | { readonly ok: false; readonly error: MemoryError };
+
+/** Not an activity record, so a line she says never becomes history. */
+export interface Said {
+  readonly text: string;
+}
+
 /** Side effects that must happen once per app, however many windows start at the same moment. */
 export type OnceKey = 'welcome';
 export const ONCE_KEYS: readonly OnceKey[] = ['welcome'];
@@ -321,6 +336,18 @@ export const IPC = {
   voicePlayed: 'orca:voice-played',
   voiceChanged: 'orca:voice-changed',
   voiceSpeech: 'orca:voice-speech',
+  contextSetMode: 'orca:context-set-mode',
+  contextSet: 'orca:context-set',
+  contextPause: 'orca:context-pause',
+  contextResume: 'orca:context-resume',
+  contextClearLog: 'orca:context-clear-log',
+  memoryList: 'orca:memory-list',
+  memoryEdit: 'orca:memory-edit',
+  memoryRemove: 'orca:memory-remove',
+  memoryUndo: 'orca:memory-undo',
+  memoryForgetAll: 'orca:memory-forget-all',
+  memoryChanged: 'orca:memory-changed',
+  say: 'orca:say',
 } as const;
 
 /** Arguments and result of each `ipcRenderer.invoke` channel. */
@@ -355,6 +382,16 @@ export interface IpcInvokes {
   readonly [IPC.voiceCancel]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.voiceMicrophoneFailed]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.voiceSetRate]: { readonly args: readonly [number]; readonly result: void };
+  readonly [IPC.contextSetMode]: { readonly args: readonly [Mode | null]; readonly result: SetModeResult };
+  readonly [IPC.contextSet]: { readonly args: readonly [PrivacyFlag, boolean]; readonly result: void };
+  readonly [IPC.contextPause]: { readonly args: readonly [PauseScope, PauseChoice]; readonly result: void };
+  readonly [IPC.contextResume]: { readonly args: readonly [PauseScope]; readonly result: void };
+  readonly [IPC.contextClearLog]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.memoryList]: { readonly args: readonly []; readonly result: readonly Memory[] };
+  readonly [IPC.memoryEdit]: { readonly args: readonly [number, string]; readonly result: MemoryEditResult };
+  readonly [IPC.memoryRemove]: { readonly args: readonly [number]; readonly result: void };
+  readonly [IPC.memoryUndo]: { readonly args: readonly [number]; readonly result: void };
+  readonly [IPC.memoryForgetAll]: { readonly args: readonly []; readonly result: void };
 }
 
 /** Arguments and result of each `ipcRenderer.sendSync` channel. Only for what must be known before the page goes on. */
@@ -387,6 +424,8 @@ export interface IpcEvents {
   readonly [IPC.voiceChanged]: VoiceStatus;
   /** Only the companion receives these: it plays them. */
   readonly [IPC.voiceSpeech]: VoiceSpeech;
+  readonly [IPC.say]: Said;
+  readonly [IPC.memoryChanged]: readonly Memory[];
 }
 
 /** Synchronous storage over main's shared values. Same shape as zustand's `StateStorage`. */
@@ -486,6 +525,31 @@ export interface VoiceLink {
   onSpeech(listener: (speech: VoiceSpeech) => void): () => void;
 }
 
+/** Writes only: pages read the mode, the context log and the privacy settings as main-owned shared keys through `storage`. */
+export interface ContextLink {
+  /** The source is the window that asked, as main sees it: a page cannot name one. */
+  setMode(mode: Mode | null): Promise<SetModeResult>;
+  set(flag: PrivacyFlag, on: boolean): Promise<void>;
+  pause(scope: PauseScope, choice: PauseChoice): Promise<void>;
+  resume(scope: PauseScope): Promise<void>;
+  clearLog(): Promise<void>;
+}
+
+/**
+ * Main is the only writer, and only her `remember` tool adds a memory; pages see, edit and delete. Pausing memory and the mood-guess switch are on `ContextLink`.
+ * `edit`, `remove` and `forgetAll` end the current conversation, whose notes may list the memory; `undo` keeps it.
+ */
+export interface MemoryLink {
+  list(): Promise<readonly Memory[]>;
+  /** Checked as a save is, so an edit cannot turn a memory into a secret or a health detail. */
+  edit(id: number, text: string): Promise<MemoryEditResult>;
+  remove(id: number): Promise<void>;
+  /** Undo on her chat line, for a memory saved in the conversation still going. */
+  undo(id: number): Promise<void>;
+  forgetAll(): Promise<void>;
+  onChange(listener: (memories: readonly Memory[]) => void): () => void;
+}
+
 /** What the preload exposes as `window.orca`. Nothing else is exposed. */
 export interface OrcaBridge {
   readonly appInfo: () => Promise<AppInfo>;
@@ -503,9 +567,12 @@ export interface OrcaBridge {
   readonly assistant: AssistantLink;
   readonly companion: CompanionLink;
   readonly voice: VoiceLink;
+  readonly context: ContextLink;
+  readonly memory: MemoryLink;
+  readonly onSay: (listener: (said: Said) => void) => () => void;
 }
 
 /** Runtime list of the bridge's keys; the type check below keeps it in step with `OrcaBridge`. */
-export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice'] as const satisfies readonly (keyof OrcaBridge)[];
+export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'memory', 'onSay'] as const satisfies readonly (keyof OrcaBridge)[];
 type MissingBridgeKeys = Exclude<keyof OrcaBridge, (typeof ORCA_BRIDGE_KEYS)[number]>;
 export const bridgeKeysAreComplete: MissingBridgeKeys extends never ? true : never = true;

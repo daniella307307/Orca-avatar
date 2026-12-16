@@ -3,6 +3,7 @@ import { activityBus } from '../activity/bus';
 import type { NotificationCategory } from '../activity/events';
 import { useAvatarEngine } from './engine/controller';
 import { speechFor } from './speech';
+import { useSaid } from './useSaid';
 
 /** Last notification category, so her bubble can say "reminder" without knowing its content. */
 function useLastNotificationCategory() {
@@ -20,5 +21,7 @@ function useLastNotificationCategory() {
 /** What she says right now, or null when she has nothing to say. */
 export function useSpeech(): string | null {
   const state = useAvatarEngine((e) => e.state);
-  return speechFor(state, useLastNotificationCategory());
+  const said = useSaid();
+  const category = useLastNotificationCategory();
+  return said ?? speechFor(state, category);
 }

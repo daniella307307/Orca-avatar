@@ -1,5 +1,8 @@
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { isPauseChoice, isPauseScope, isPrivacyFlag } from '../../../src/context/privacy';
 import { IPC, WORLD_ROUTES, type IpcInvokes, type IpcSends, type IpcSyncCalls, type OrcaWindow, type WorldRoute } from '../../../src/platform/contract';
+import { parseModeInput, type Context } from '../context/context';
+import type { MemoryService } from '../context/memory';
 import type { Assistant } from '../assistant/assistant';
 import type { Reminders } from '../reminders/scheduler';
 import type { Peer, StateHub } from '../state/hub';
@@ -54,12 +57,14 @@ export interface IpcDeps {
   readonly assistant: Assistant;
   readonly companion: Pick<Companion, 'owns' | 'setExpanded' | 'setShown'>;
   readonly voice: Voice;
+  readonly context: Context;
+  readonly memory: MemoryService;
   readonly openWorld: (route: WorldRoute) => void;
   /** True once per app start, for the companion only. */
   readonly startupGreeting: (sender: WebContents) => boolean;
 }
 
-export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, openWorld, startupGreeting }: IpcDeps): void {
+export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, context, memory, openWorld, startupGreeting }: IpcDeps): void {
   const connected = new Set<number>();
   const peerOf = (contents: WebContents): Peer => ({
     id: contents.id,
@@ -121,6 +126,34 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   handle(IPC.voiceMicrophoneFailed, (sender) => {
     if (companion.owns(sender)) voice.microphoneFailed();
   });
+
+  // The window that asked is named by main from the sender, never by the page.
+  handle(IPC.contextSetMode, (sender, mode) => {
+    const parsed = parseModeInput(mode);
+    return parsed === null ? { ok: true, state: context.mode() } : context.setMode(parsed.mode, companion.owns(sender) ? 'companion' : 'world');
+  });
+
+  // Arguments come from a page: anything that is not a known switch, scope or choice does nothing.
+  handle(IPC.contextSet, (_sender, flag, on) => {
+    if (isPrivacyFlag(flag) && typeof on === 'boolean') context.set(flag, on);
+  });
+  handle(IPC.contextPause, (_sender, scope, choice) => {
+    if (isPauseScope(scope) && isPauseChoice(choice)) context.pause(scope, choice);
+  });
+  handle(IPC.contextResume, (_sender, scope) => {
+    if (isPauseScope(scope)) context.resume(scope);
+  });
+  handle(IPC.contextClearLog, () => context.clearLog());
+
+  handle(IPC.memoryList, () => memory.list());
+  handle(IPC.memoryEdit, (_sender, id, text) => (Number.isSafeInteger(id) && typeof text === 'string' ? memory.edit(id, text) : { ok: false, error: 'not-found' }));
+  handle(IPC.memoryRemove, (_sender, id) => {
+    if (Number.isSafeInteger(id)) memory.remove(id);
+  });
+  handle(IPC.memoryUndo, (_sender, id) => {
+    if (Number.isSafeInteger(id)) memory.undo(id);
+  });
+  handle(IPC.memoryForgetAll, () => memory.forgetAll());
 
   // Null, not empty values: a window that started from empty values would save them over the real ones.
   answer(IPC.stateSnapshot, null, (sender) => {

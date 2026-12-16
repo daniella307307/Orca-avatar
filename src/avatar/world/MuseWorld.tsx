@@ -4,7 +4,10 @@ import { useMusePreferences } from '../customization/preferences';
 import { useAvatarEngine } from '../engine/controller';
 import { STATE_LABELS } from '../engine/states';
 import { MuseSurface } from '../MuseSurface';
+import { useMode } from '../../context/hooks';
+import { MODE_LABELS } from '../../context/model';
 import { platform } from '../../platform';
+import { useSaid } from '../useSaid';
 import { hasWebGL, usePrefersReducedMotion } from '../three/capabilities';
 import { MuseView } from '../three/Stage';
 import { ActivityPanel } from './ActivityPanel';
@@ -40,6 +43,8 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
   const desktop = platform.kind === 'desktop' ? platform.desktop : null;
   const tabs = desktop ? [...TABS, CHAT_TAB] : TABS;
   const webgl = hasWebGL();
+  const { mode } = useMode();
+  const said = useSaid();
   const showPhase = useRunwayShow((r) => r.phase);
   const compare = useCompare((c) => c.sides);
   const sampler = useMemo(createShowSampler, []);
@@ -84,6 +89,8 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
         {!compare && (
           <div className={s.stageHud} role="status" data-state={state}>
             <span aria-hidden>✦</span> {STATE_LABELS[state]}
+            {mode && <span data-testid="world-mode">Mode: {MODE_LABELS[mode]}</span>}
+            {said && <span data-testid="world-said">{said}</span>}
           </div>
         )}
         {!compare && <div className={s.hint}>Drag to orbit · scroll or pinch to zoom · tap {twinName}, the orb, lamp, plant or mirror</div>}
@@ -110,7 +117,7 @@ export default function MuseWorld({ modules, twinName = 'Muse' }: { modules: Mod
           </div>
           <div role="tabpanel" aria-label={tab}>
             {tab === 'wardrobe' && <WardrobePanel />}
-            {tab === 'activity' && <ActivityPanel modules={modules} />}
+            {tab === 'activity' && <ActivityPanel modules={modules} turnOn={desktop ? () => void desktop.context.set('recording', true) : undefined} />}
             {tab === 'milestones' && <MilestonesPanel />}
             {tab === 'chat' && desktop && <ChatTab desktop={desktop} twinName={twinName} />}
           </div>

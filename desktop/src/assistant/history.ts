@@ -13,6 +13,7 @@ export interface ConversationRow {
   readonly personaVersion: string;
   readonly prefixHash: string;
   readonly model: string;
+  readonly closedAt: number | null;
 }
 
 export type StoredRole = 'user' | 'assistant' | 'system';
@@ -68,12 +69,12 @@ export interface TurnStats {
   readonly outcome: TurnOutcome;
 }
 
-/** Conversation rows. The engine decides everything; this only stores. */
 export interface ConversationTable {
-  /** The most recently active conversation, or null when there is none. */
+  /** The open conversation, else the one started last. Null when there is none. */
   latest(): ConversationRow | null;
-  /** Inserts the conversation unless it exists. */
-  open(row: ConversationRow): void;
+  /** Stores a new, open conversation and closes every other open one, in one transaction. */
+  start(row: Omit<ConversationRow, 'closedAt'>): void;
+  close(id: string, at: number): void;
   exists(id: string): boolean;
   messages(conversationId: string): MessageRow[];
   /** One turn's stats and its messages, in one transaction; the conversation's `lastAt` moves to `endedAt`. */

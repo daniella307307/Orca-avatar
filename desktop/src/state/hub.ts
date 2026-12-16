@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ActivityEvent, ActivityEventType, ActivityRecord, NotificationCategory } from '../../../src/activity/events';
-import { clearLog, closeWindow, foldActivity, initialHistory, type ActivityLog, type HistoryState } from '../../../src/activity/historyLog';
+import { clearLog, closeWindow, foldActivity, initialHistory, pauseSpan, pruneHistory, type ActivityLog, type HistoryState } from '../../../src/activity/historyLog';
 import type { ModuleNames } from '../../../src/activity/labels';
 import { NOTIFICATIONS_KEY } from '../../../src/modules/inbox/notification';
 import { IPC, MAIN_OWNED_KEYS, ONCE_KEYS, SHARED_KEY, type IpcEvents, type OnceKey, type StateSnapshot } from '../../../src/platform/contract';
@@ -59,6 +59,10 @@ export interface StateHub {
   /** A window's activity record: folded into history, relayed, and counted toward presence. */
   activity(from: PeerId, raw: unknown): void;
   clearHistory(): void;
+  /** Forgets what is past retention, whether or not recording is on. */
+  prune(): void;
+  /** While off, windows' records are still relayed, so she reacts in the moment, but none is folded into history. */
+  setRecording(on: boolean): void;
   /** Main sets one of its own keys: committed, then sent to every window, whichever wrote last. */
   publish(key: string, value: string): void;
   /** True for the first caller of `key`, ever. */
@@ -131,6 +135,7 @@ export function createStateHub({ kv, modules, clock = Date.now, newId = randomUU
   let persistedHistory = kv.get(HISTORY_KEY);
   let log: ActivityLog = { history: parseStoredHistory(persistedHistory), span: null };
   let presence = initialPresence;
+  let recording = true;
   /** She says one line for any number of notices nobody saw; the inbox lists each of them. */
   let held: ActivityRecord[] = [];
 
@@ -159,11 +164,12 @@ export function createStateHub({ kv, modules, clock = Date.now, newId = randomUU
   const saveHistory = () => {
     const value = serializeHistory(log.history);
     if (value === persistedHistory) return;
-    persistedHistory = value;
     commit(HISTORY_KEY, value);
+    persistedHistory = value;
   };
 
   const fold = (window: PeerId | typeof MAIN_WINDOW, record: ActivityRecord) => {
+    if (!recording) return;
     log = foldActivity(log, record, modules, String(window));
   };
 
@@ -238,6 +244,24 @@ export function createStateHub({ kv, modules, clock = Date.now, newId = randomUU
 
     clearHistory() {
       log = clearLog(log, clock());
+      saveHistory();
+    },
+
+    /** A failed prune is logged and the next check tries again: thrown from a timer, it would be an uncaught error in main. */
+    prune() {
+      try {
+        log = { ...log, history: pruneHistory(log.history, clock()) };
+        saveHistory();
+      } catch (error) {
+        console.error('[orca] old activity could not be deleted', error);
+      }
+    },
+
+    setRecording(on) {
+      if (on === recording) return;
+      // Without this, the open span would count the whole pause as time in its module.
+      if (!on) log = pauseSpan(log, clock());
+      recording = on;
       saveHistory();
     },
 

@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemory, type MemoryService } from '../context/memory';
+import { NO_MODE, type Mode } from '../../../src/context/model';
 import type { WorldRoute } from '../../../src/platform/contract';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
@@ -17,6 +19,10 @@ let stored: string | null;
 let opened: WorldRoute[];
 let celebrations: number;
 let deps: ToolDeps;
+let modeSet: Mode | null;
+let modeProblem: 'off' | 'paused' | null;
+let memory: MemoryService;
+let memoryState: { paused: boolean; guess: boolean };
 let ids: number;
 
 beforeEach(() => {
@@ -33,7 +39,23 @@ beforeEach(() => {
     newId: () => `d${++ids}`,
     clock: () => NOW,
   });
-  deps = { reminders, dreams, openWorld: (route) => opened.push(route) };
+  modeSet = null;
+  modeProblem = null;
+  memoryState = { paused: false, guess: true };
+  memory = createMemory({ table: db.memories, paused: () => memoryState.paused, guessMood: () => memoryState.guess, changed: () => {}, withdrawn: () => {}, clock: () => NOW });
+  deps = {
+    reminders,
+    dreams,
+    openWorld: (route) => opened.push(route),
+    memory,
+    context: {
+      setMode: (mode) => {
+        if (modeProblem) return { ok: false, error: modeProblem };
+        modeSet = mode;
+        return { ok: true, state: mode === null ? NO_MODE : { mode, since: NOW } };
+      },
+    },
+  };
 });
 afterEach(() => {
   reminders.stop();
@@ -48,7 +70,7 @@ const call = (name: string, input: unknown) => {
 
 describe('the tool set', () => {
   it('is declared in a fixed order, every tool strict and streaming its input', () => {
-    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream']);
+    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream', 'set_mode', 'remember', 'forget']);
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool).toMatchObject({ strict: true, eager_input_streaming: true, input_schema: { type: 'object', additionalProperties: false } });
       expect([...(tool.input_schema.required ?? [])].sort()).toEqual(Object.keys(tool.input_schema.properties ?? {}).sort());
@@ -163,6 +185,91 @@ describe('dreams', () => {
     expect(body).toMatchObject({ ok: false, error: 'ambiguous', candidates: ['Visit Kyoto', 'Visit Lisbon'] });
     expect(stored).toBe(before);
     expect(celebrations).toBe(0);
+  });
+});
+
+describe('set_mode', () => {
+  it('sets a mode from its word, and clears it with none', () => {
+    const set = call('set_mode', { mode: 'coding' });
+    expect(set.body).toEqual({ ok: true, mode: 'coding' });
+    expect(set.note).toBe('Mode: Coding');
+    expect(modeSet).toBe('coding');
+    const cleared = call('set_mode', { mode: 'none' });
+    expect(cleared.body).toEqual({ ok: true, mode: 'none' });
+    expect(cleared.note).toBe('Mode cleared');
+    expect(modeSet).toBeNull();
+  });
+
+  it('does not run for a word that is not a mode', () => {
+    modeSet = 'studying';
+    expect(call('set_mode', { mode: 'sleeping' }).result.is_error).toBe(true);
+    expect(modeSet).toBe('studying');
+  });
+
+  it.each(['off', 'paused'] as const)('explains a refusal when it is %s', (problem) => {
+    modeProblem = problem;
+    const { body, note, result } = call('set_mode', { mode: 'working' });
+    expect(result.is_error).toBe(true);
+    expect(body).toMatchObject({ ok: false, error: problem });
+    expect(note).toBeNull();
+  });
+});
+
+describe('remember', () => {
+  it('saves a line, answers with its id, and the chat line offers to undo it', () => {
+    const { body, note, result } = call('remember', { text: 'Likes oat milk', kind: 'preference' });
+    expect(body).toEqual({ ok: true, id: memory.list()[0]!.id });
+    expect(note).toBe('Remembered: Likes oat milk');
+    expect(runTool({ id: 'toolu_2', name: 'remember', input: { text: 'Has a cat', kind: 'fact' } }, deps).memoryId).toBe(memory.list()[1]!.id);
+    expect(result.is_error).toBeUndefined();
+  });
+
+  it.each([
+    ['a password', { text: 'The wifi password is hunter2', kind: 'fact' }, 'secret'],
+    ['a diagnosis', { text: 'Was diagnosed with something', kind: 'fact' }, 'health'],
+    ['an empty line', { text: '  ', kind: 'fact' }, 'empty'],
+  ])('refuses %s, explains why, and saves nothing', (_name, input, error) => {
+    const { body, note, result } = call('remember', input);
+    expect(result.is_error).toBe(true);
+    expect(body).toMatchObject({ ok: false, error, detail: expect.any(String) });
+    expect(note).toBeNull();
+    expect(memory.list()).toEqual([]);
+  });
+
+  it('refuses while memory is paused, and a mood while guessing is off', () => {
+    memoryState.paused = true;
+    expect(call('remember', { text: 'Likes tea', kind: 'preference' }).body).toMatchObject({ ok: false, error: 'paused' });
+    memoryState = { paused: false, guess: false };
+    expect(call('remember', { text: 'Sounded tired', kind: 'mood' }).body).toMatchObject({ ok: false, error: 'guessing-off' });
+    expect(memory.list()).toEqual([]);
+  });
+
+  it('refuses the 201st and says memory is full', () => {
+    for (let i = 0; i < 200; i++) memory.remember(`Fact ${i}`, 'fact');
+    expect(call('remember', { text: 'One too many', kind: 'fact' }).body).toMatchObject({ ok: false, error: 'full', detail: expect.stringContaining('200 memories') });
+  });
+
+  it('does not run for a kind outside the three, extra fields or a missing one', () => {
+    for (const input of [{ text: 'x', kind: 'secret' }, { text: 'x', kind: 'fact', id: 1 }, { text: 'x' }, { text: 4, kind: 'fact' }]) expect(call('remember', input).result.is_error).toBe(true);
+    expect(memory.list()).toEqual([]);
+  });
+});
+
+describe('forget', () => {
+  it('deletes the memory by id, and names it by id only, so the conversation gets no new copy of its text', () => {
+    memory.remember('Likes tea', 'preference');
+    const id = memory.list()[0]!.id;
+    const { result, body, note } = call('forget', { id });
+    expect(body).toEqual({ ok: true });
+    expect(note).toBe(`Forgot memory ${id}`);
+    expect(JSON.stringify({ result, note })).not.toContain('tea');
+    expect(memory.list()).toEqual([]);
+  });
+
+  it('says so when there is no such memory, and does not run for a non-integer id', () => {
+    expect(call('forget', { id: 99 }).body).toMatchObject({ ok: false, error: 'not-found' });
+    expect(call('forget', { id: 1.5 }).result.is_error).toBe(true);
+    expect(call('forget', { id: '1' }).result.is_error).toBe(true);
   });
 });
 

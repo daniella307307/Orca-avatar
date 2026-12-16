@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
+import { ModeControl } from '../../context/ModeControl';
+import { useMemories } from '../../context/useMemories';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type MemoryLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
@@ -21,9 +23,17 @@ export function useChat(link: ChatLink): ChatState {
 
 const SEND_ERRORS = { busy: 'She is still answering.', empty: 'Write something first.', 'too-long': `That is over ${CHAT_TEXT_MAX} characters.` } as const;
 
-/** Everything a turn sends to Claude, named. The context note carries the time and the names; her tools add what they read or change. */
 const NOTICE =
-  'Sent to Anthropic’s Claude: your messages, the local time, her name and yours, and any reminders or dreams she reads or changes for you. Nothing else goes to Claude. History stays on this computer.';
+  'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
+
+function UndoRemembered({ id, memories, undo }: { id: number; memories: readonly { readonly id: number }[] | null; undo: (id: number) => void }) {
+  if (memories && !memories.some((m) => m.id === id)) return <span className={s.undone}>Removed</span>;
+  return (
+    <button type="button" className={s.undo} onClick={() => undo(id)}>
+      Undo
+    </button>
+  );
+}
 
 export interface ChatPanelProps {
   readonly chat: ChatLink;
@@ -31,11 +41,15 @@ export interface ChatPanelProps {
   readonly twinName: string;
   readonly place: OrcaWindow;
   readonly voice?: { readonly link: VoiceLink; readonly openSetup: () => void };
+  readonly openPrivacy?: () => void;
+  readonly context?: ContextLink;
+  readonly memory?: MemoryLink;
 }
 
 /** Her chat: the conversation, the composer, and the chat settings behind a button. */
-export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanelProps) {
+export function ChatPanel({ chat, assistant, twinName, place, voice, context, memory, openPrivacy }: ChatPanelProps) {
   const state = useChat(chat);
+  const memories = useMemories(memory);
   const voiceStatus = useVoiceStatus(voice?.link ?? null);
   const voiceLine = voiceStatus && voiceBubble(voiceStatus);
   const [draft, setDraft] = useState('');
@@ -61,7 +75,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanel
 
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [lines.length, state.turn?.streaming, problem]);
+  }, [lines.length, state.turn?.streaming, problem, state.closed]);
 
   async function send() {
     const text = draft;
@@ -82,11 +96,12 @@ export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanel
     }
   };
 
-  if (settings) return <ChatSettings assistant={assistant} chat={chat} onDone={() => setSettings(false)} onOpenVoice={voice?.openSetup} />;
+  if (settings) return <ChatSettings assistant={assistant} chat={chat} onDone={() => setSettings(false)} onOpenVoice={voice?.openSetup} onOpenPrivacy={openPrivacy} />;
 
   return (
     <section className={s.chat} aria-label={`Chat with ${twinName}`}>
       <div className={s.tools}>
+        {context && <ModeControl link={context} className={s.mode} selectClassName={s.modeSelect} />}
         <button type="button" className={s.tool} onClick={() => void chat.newChat()} disabled={lines.length === 0 && !busy}>
           New chat
         </button>
@@ -99,6 +114,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanel
         {lines.map((line) => (
           <li key={line.id} className={s[line.kind]}>
             {line.text}
+            {memory && line.memoryId !== undefined && <UndoRemembered id={line.memoryId} memories={memories} undo={(id) => void memory.undo(id)} />}
           </li>
         ))}
         {busy && !state.turn?.streaming && (
@@ -119,6 +135,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice }: ChatPanel
             )}
           </li>
         )}
+        {state.closed && !busy && <li className={s.closed}>Your next message starts a new chat, so what she forgot is not sent again.</li>}
       </ol>
       <p className={s.notice}>{NOTICE}</p>
       {voiceLine && (

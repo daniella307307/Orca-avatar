@@ -4,7 +4,7 @@ Status: accepted. Built and tested on a scripted speech engine. The real models 
 
 ## Context
 
-Phase 5b adds voice to the companion. You press her microphone button and talk. Your speech becomes text on this computer, the text goes to Claude as an ordinary chat message (ADR 0005), and she speaks the reply in a voice made on this computer. The plan (section 2.8) fixes the rule: all speech processing is local, and only text goes to the model. Phase 5 adds a second one: models are downloaded only after you approve them, with their size shown.
+Phase 5b adds voice to the companion. You press her microphone button and talk. Your speech becomes text on this computer, the text goes to Claude as a chat message (ADR 0005), marked as said aloud (see Spoken turns), and she speaks the reply in a voice made on this computer. The plan (section 2.8) fixes the rule: all speech processing is local, and only text goes to the model. Phase 5 adds a second one: models are downloaded only after you approve them, with their size shown.
 
 Two constraints from the privacy requirements shape everything below. Voice is off by default, and the microphone is open only while she is listening, so the system's indicator shows exactly that time. No audio is ever written to disk or kept after it is transcribed.
 

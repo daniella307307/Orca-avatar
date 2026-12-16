@@ -239,6 +239,56 @@ describe('activity history in main', () => {
   });
 });
 
+describe('activity history while recording is paused or off', () => {
+  it('writes nothing new, still relays the moment to the other window, and picks up again when resumed', () => {
+    const { send, hub, world, companion, history } = setup();
+    send(world, t0, { type: 'task.completed' });
+    const written = JSON.stringify(history());
+    hub.setRecording(false);
+    send(world, t0 + 1000, { type: 'task.completed' });
+    send(companion, t0 + 2000, { type: 'avatar.interacted', target: 'lamp' });
+    hub.announce('reminder', 'Call Mum', 'Now');
+    expect(JSON.stringify(history())).toBe(written);
+    expect(companion.relayed().filter((e) => e.type === 'task.completed')).toHaveLength(2);
+    expect(world.relayed().some((e) => e.type === 'avatar.interacted')).toBe(true);
+    hub.setRecording(true);
+    send(world, t0 + 3000, { type: 'task.completed' });
+    expect(history().tasksCompleted).toBe(2);
+  });
+
+  it('keeps the time counted before the pause, and counts none during it', () => {
+    const { send, at, hub, world, history } = setup();
+    send(world, t0, { type: 'route.changed', module: 'diary' });
+    at(t0 + 5 * min);
+    hub.setRecording(false);
+    at(t0 + 30 * min);
+    hub.setRecording(true);
+    at(t0 + 40 * min);
+    hub.disconnect(world.id);
+    expect(history().moduleTime['2026-12-09']).toEqual({ diary: 5 * min });
+  });
+
+  it('still forgets what is older than 14 days: a day-0 entry is gone after 15 days', () => {
+    const { send, at, hub, world, history } = setup();
+    send(world, t0, { type: 'route.changed', module: 'diary' });
+    at(t0 + min);
+    hub.setRecording(false);
+    at(t0 + 15 * 86_400_000);
+    hub.prune();
+    expect(history().entries).toEqual([]);
+    expect(history().moduleTime).toEqual({});
+    expect(history().modulesVisited).toEqual(['diary']);
+  });
+
+  it('can still be cleared while it is off', () => {
+    const { db, send, world, hub } = setup();
+    send(world, t0, { type: 'task.completed' });
+    hub.setRecording(false);
+    hub.clearHistory();
+    expect(JSON.parse(db.kv.get(HISTORY_KEY)!).state.entries).toEqual([]);
+  });
+});
+
 describe('one event stream for every avatar', () => {
   it('relays what the person did to the other windows only, never back, and keeps per-window plumbing local', () => {
     const { send, world, companion } = setup();

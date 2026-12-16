@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
+import { MODE_LABELS, MODES, type Mode } from '../../../src/context/model';
 import type { VoicePhase } from '../../../src/platform/contract';
 import { voiceTrayItems, type VoiceTrayActions } from '../voice/trayItems';
 import type { Autostart } from './autostart';
@@ -22,6 +23,22 @@ export interface VoiceItems extends VoiceTrayActions {
   phase(): VoicePhase;
 }
 
+export interface ModeItems {
+  get(): Mode | null;
+  set(mode: Mode | null): void;
+}
+
+export interface PauseItem {
+  readonly label: string;
+  resume(): void;
+}
+
+export interface PrivacyItems {
+  modesOn(): boolean;
+  pauses(): readonly PauseItem[];
+  openPanel(): void;
+}
+
 export interface TrayDeps {
   readonly iconPath: string;
   readonly openWorld: () => void;
@@ -31,6 +48,8 @@ export interface TrayDeps {
   readonly greetAtStartup: Toggle;
   readonly shortcut: ShortcutItems;
   readonly voice: VoiceItems;
+  readonly mode: ModeItems;
+  readonly privacy: PrivacyItems;
 }
 
 export interface ShellTray {
@@ -39,7 +58,7 @@ export interface ShellTray {
 }
 
 /** The tray menu holds only what works today. */
-export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut, voice }: TrayDeps): ShellTray {
+export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut, voice, mode, privacy }: TrayDeps): ShellTray {
   const tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.setToolTip('ORCA');
   tray.on('click', openWorld);
@@ -74,10 +93,32 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
         render();
       },
     };
+    const current = mode.get();
+    const choice = (label: string, value: Mode | null): MenuItemConstructorOptions => ({
+      label,
+      type: 'radio',
+      checked: current === value,
+      click: () => {
+        mode.set(value);
+        render();
+      },
+    });
     const template: MenuItemConstructorOptions[] = [
       { label: 'Open world', click: openWorld },
       checkbox('Show companion', companion),
       checkbox('Greet me at startup', greetAtStartup),
+      ...(privacy.modesOn() ? [{ label: 'Mode', submenu: [choice('None', null), ...MODES.map((m) => choice(MODE_LABELS[m], m))] }] : []),
+      ...privacy.pauses().flatMap((pause): MenuItemConstructorOptions[] => [
+        { label: pause.label, enabled: false },
+        {
+          label: `Resume ${pause.label.split(' paused')[0]!.toLowerCase()}`,
+          click: () => {
+            pause.resume();
+            render();
+          },
+        },
+      ]),
+      { label: 'Privacy and memory…', click: privacy.openPanel },
       ...voiceTrayItems(voice.phase(), voice),
       login,
       {

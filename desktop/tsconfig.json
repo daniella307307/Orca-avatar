@@ -28,6 +28,9 @@
     "../src/modules/inbox/notification.ts",
     "../src/modules/dreams/model.ts",
     "../src/me/model.ts",
-    "../src/companion/chat/model.ts"
+    "../src/companion/chat/model.ts",
+    "../src/context/model.ts",
+    "../src/context/privacy.ts",
+    "../src/context/memory.ts"
   ]
 }

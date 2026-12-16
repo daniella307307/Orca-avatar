@@ -11,7 +11,10 @@ import {
   type SetModelResult,
 } from '../../../src/platform/contract';
 import { displayName, displayTwinName, parseProfile, PROFILE_KEY } from '../../../src/me/model';
+import { MODE_LABELS } from '../../../src/context/model';
 import { DREAMS_KEY } from '../../../src/modules/dreams/model';
+import type { Context } from '../context/context';
+import type { MemoryService } from '../context/memory';
 import type { Kv } from '../state/db';
 import { clientStream, createClaudeProvider, DEFAULT_MODEL } from './claude';
 import type { Credentials } from './credentials';
@@ -53,6 +56,8 @@ export interface AssistantDeps {
   readonly scripted: Provider | null;
   readonly reminders: ToolDeps['reminders'];
   readonly openWorld: ToolDeps['openWorld'];
+  readonly context: Context;
+  readonly memory: MemoryService;
   /** Main's write of a shared value, to every window. */
   readonly update: (key: string, value: string) => void;
   /** A dream came true: her celebration and a history entry. */
@@ -118,6 +123,16 @@ export function createAssistant(deps: AssistantDeps): Assistant {
       reminders: deps.reminders,
       dreams: createDreamsEditor({ read: () => kv.get(DREAMS_KEY), write: (v) => deps.update(DREAMS_KEY, v), celebrate: deps.celebrate, newId: randomUUID, clock }),
       openWorld: deps.openWorld,
+      context: { setMode: (mode) => deps.context.setMode(mode, 'tool') },
+      memory: deps.memory,
+    },
+    notes: () => {
+      const noted = deps.context.noted();
+      return {
+        mode: noted && { label: MODE_LABELS[noted.mode], since: noted.since },
+        guessMood: deps.context.privacy().guessMood,
+        memory: deps.memory.note(),
+      };
     },
     retentionDays,
     emit: deps.emit,

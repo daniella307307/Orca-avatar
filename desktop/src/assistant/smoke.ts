@@ -6,6 +6,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { loadConfig } from '@anthropic-ai/sdk/lib/credentials';
+import { NO_MODE } from '../../../src/context/model';
 import type { ChatEvent } from '../../../src/platform/contract';
 import { createReminders } from '../reminders/scheduler';
 import { openDatabase } from '../state/db';
@@ -44,10 +45,13 @@ async function main(): Promise<number> {
     model: () => model,
     provider: () => provider,
     names: () => ({ twin: 'Muse', person: null }),
+    notes: () => ({ mode: null, guessMood: true, memory: { paused: false, revision: 0, items: [] } }),
     tools: {
       reminders,
       dreams: createDreamsEditor({ read: () => dreams, write: (v) => (dreams = v), celebrate: () => {}, newId: () => crypto.randomUUID(), clock: Date.now }),
       openWorld: (route) => console.log(`(she asked to open ${route})`),
+      context: { setMode: (mode) => ({ ok: true, state: mode === null ? NO_MODE : { mode, since: Date.now() } }) },
+      memory: { remember: () => ({ ok: false, error: 'paused' }), forget: () => ({ ok: false, error: 'not-found' }) },
     },
     retentionDays: () => 30,
     emit: (event) => {

@@ -19,7 +19,7 @@ const setOnScreen = (shown: boolean) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-function fakeChat(view: ChatSnapshot = { entries: [], turn: null, seq: 0 }) {
+function fakeChat(view: ChatSnapshot = { entries: [], turn: null, closed: false, seq: 0 }) {
   let listener: ((event: ChatEvent) => void) | null = null;
   const chat = { view: async () => view, onEvent: (l: (event: ChatEvent) => void) => ((listener = l), () => (listener = null)) } as unknown as ChatLink;
   return { chat, emit: (event: ChatEvent) => listener?.(event) };
@@ -51,7 +51,7 @@ describe('a desktop window and the lines main held', () => {
 
 describe('a desktop window and her conversation', () => {
   const entry = { id: '1.0', kind: 'user', text: 'Hi' } as const;
-  const thinking = (seq: number): ChatEvent => ({ type: 'thinking', entry, seq });
+  const thinking = (seq: number): ChatEvent => ({ type: 'thinking', entry, newChat: false, seq });
   const settled = (seq: number): ChatEvent => ({ type: 'settled', problem: null, view: null, returned: null, seq }) as unknown as ChatEvent;
 
   const after = (change: () => void) => (change(), useAvatarEngine.getState().state);
@@ -74,7 +74,7 @@ describe('a desktop window and her conversation', () => {
   });
 
   it('thinks at once in a window that opens while a turn is running', async () => {
-    const chat = fakeChat({ entries: [], turn: { lines: [entry], streaming: '' }, seq: 4 });
+    const chat = fakeChat({ entries: [], turn: { lines: [entry], streaming: '' }, closed: false, seq: 4 });
     joinDesktopSession({ ...quiet(), chat: chat.chat, activity: { send: () => undefined, onRelay: () => () => undefined, clearHistory: () => undefined, takeHeld: async () => [] } } as unknown as DesktopCapabilities);
     await settle();
     expect(useAvatarEngine.getState().state).toBe('thinking');

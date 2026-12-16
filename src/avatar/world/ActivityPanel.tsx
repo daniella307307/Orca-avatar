@@ -1,3 +1,8 @@
+import { Link } from 'react-router-dom';
+import { usePrivacy } from '../../context/hooks';
+import { Button } from '../../design/ui';
+import { describePause, isPaused } from '../../context/privacy';
+import { platform } from '../../platform';
 import { clearActivityHistory, useActivityHistory } from '../../activity/history';
 import { dayKey } from '../../activity/historyLog';
 import type { ModuleNames } from '../../activity/labels';
@@ -18,7 +23,8 @@ const duration = (ms: number) => {
   return m < 1 ? '<1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-export function ActivityPanel({ modules }: { modules: ModuleNames }) {
+/** `turnOn` offers to start recording where no other switch for it is on screen. */
+export function ActivityPanel({ modules, turnOn }: { modules: ModuleNames; turnOn?: () => void }) {
   const state = useAvatarEngine((e) => e.state);
   const entries = useActivityHistory((h) => h.entries);
   const moduleTime = useActivityHistory((h) => h.moduleTime);
@@ -28,9 +34,26 @@ export function ActivityPanel({ modules }: { modules: ModuleNames }) {
   const tasksToday = todays.filter((e) => e.type === 'task.completed').length;
   const byModule = Object.entries(moduleTime[today] ?? {}).sort((a, b) => b[1] - a[1]);
   const max = byModule[0]?.[1] ?? 1;
+  const privacy = usePrivacy();
+  const now = Date.now();
+  const onDesktop = platform.kind === 'desktop';
+  const pausedUntil = privacy.recording && privacy.recordingPause !== null && isPaused(privacy.recordingPause, now) ? describePause(privacy.recordingPause, now) : null;
 
   return (
     <div className={s.scroll}>
+      {onDesktop && !privacy.recording && (
+        <>
+          <p className={s.note} role="status">
+            Recording is off. Turned on, it keeps generic labels of what you do in ORCA, such as “Visited Diary”, on this computer for 14 days, and what milestones count from beyond that: the days you used ORCA, the areas you visited, what you tapped and how many dreams came true. She reacts as you go either way. <Link to="/privacy">Privacy and memory</Link>
+          </p>
+          {turnOn && <Button onClick={turnOn}>Turn on recording</Button>}
+        </>
+      )}
+      {onDesktop && pausedUntil && (
+        <p className={s.note} role="status">
+          Recording is paused {pausedUntil}. Nothing new is written to this timeline; she still reacts as you go. <Link to="/privacy">Privacy and memory</Link>
+        </p>
+      )}
       <div className={s.stats}>
         <div className={s.stat}>
           <div className={s.statLabel}>Now</div>

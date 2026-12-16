@@ -88,7 +88,7 @@ test('she chats in the expanded companion, sets a reminder with a tool, and the 
   expect(open.y + open.height).toBe(compact.y + compact.height);
   await expect(
     page.getByText(
-      'Sent to Anthropic’s Claude: your messages, the local time, her name and yours, and any reminders or dreams she reads or changes for you. Nothing else goes to Claude. History stays on this computer.',
+      'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.',
     ),
   ).toBeVisible();
 

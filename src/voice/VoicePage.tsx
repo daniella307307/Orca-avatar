@@ -96,13 +96,13 @@ export default function VoicePage({ link }: { link: VoiceLink }) {
 
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>What voice does</h2>
-        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude as an ordinary chat message, and speaks the reply in her own voice.</p>
+        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude as a chat message, and speaks the reply in her own voice.</p>
         <ul className={s.points}>
           <li>
             <strong>Stays on this computer:</strong> the microphone sound, the speech models and her voice. No audio ever leaves it, and none is saved.
           </li>
           <li>
-            <strong>Goes to Claude:</strong> only the text of what you said, as if you had typed it, with the same context as a typed message (the time, your names, and what her tools read). Like any message, it is also kept in your chat history on this computer.
+            <strong>Goes to Claude:</strong> the text of what you said and a note that you said it aloud, with the same context as a typed message, listed on the Privacy page. Like any message, it is also kept in your chat history on this computer.
           </li>
           <li>
             <strong>The microphone</strong> is open only while she is listening, which is while the system’s microphone indicator shows. It is off by default, and only her own window can use it.

@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { ConversationRow, ConversationTable, MessageRow, StoredRole } from '../assistant/history';
+import type { Memory, MemoryKind } from '../../../src/context/memory';
 import type { ReminderRow, ReminderState } from '../reminders/model';
 
 export interface DataHomeDeps {
@@ -16,6 +17,10 @@ export function dataHome({ env, homedir }: DataHomeDeps): string {
 }
 
 export const databasePath = (deps: DataHomeDeps): string => path.join(dataHome(deps), 'orca', 'orca.db');
+
+const closeAllButTheLastActive =
+  'UPDATE conversations SET closed_at = last_at WHERE rowid != (SELECT rowid FROM conversations ORDER BY last_at DESC, rowid DESC LIMIT 1)';
+const makeTheLastActiveStartedLast = 'UPDATE conversations SET rowid = (SELECT MAX(rowid) FROM conversations) + 1 WHERE closed_at IS NULL';
 
 /**
  * Schema history. Entry `i` upgrades version `i` to `i + 1`, and `PRAGMA user_version`
@@ -72,6 +77,18 @@ const MIGRATIONS: readonly string[] = [
      created_at INTEGER NOT NULL
    ) STRICT;
    CREATE INDEX messages_by_conversation ON messages (conversation_id, id)`,
+  // 4: AUTOINCREMENT, so an id is never reused and an old Undo can never reach another memory.
+  `CREATE TABLE memories (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     text TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('fact', 'preference', 'mood')),
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   ) STRICT`,
+  `ALTER TABLE conversations ADD COLUMN closed_at INTEGER;
+   ${closeAllButTheLastActive};
+   ${makeTheLastActiveStartedLast};
+   CREATE UNIQUE INDEX conversations_open ON conversations ((closed_at IS NULL)) WHERE closed_at IS NULL`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -101,10 +118,21 @@ export interface ReminderTable {
   prune(before: number): void;
 }
 
+export interface MemoryTable {
+  list(): Memory[];
+  count(): number;
+  add(text: string, kind: MemoryKind, at: number): number;
+  get(id: number): Memory | null;
+  edit(id: number, text: string, at: number): boolean;
+  remove(id: number): boolean;
+  removeAll(): void;
+}
+
 export interface Database {
   readonly kv: Kv;
   readonly reminders: ReminderTable;
   readonly conversations: ConversationTable;
+  readonly memories: MemoryTable;
   close(): void;
 }
 
@@ -117,6 +145,16 @@ interface ReminderRecord {
   state: ReminderState;
 }
 
+interface MemoryRecord {
+  id: number;
+  text: string;
+  kind: MemoryKind;
+  created_at: number;
+  updated_at: number;
+}
+
+const fromMemory = (r: MemoryRecord): Memory => ({ id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, updatedAt: r.updated_at });
+
 interface ConversationRecord {
   id: string;
   started_at: number;
@@ -124,6 +162,7 @@ interface ConversationRecord {
   persona_version: string;
   prefix_hash: string;
   model: string;
+  closed_at: number | null;
 }
 
 /** The table's CHECK constraint and STRICT types already hold every field to its type. */
@@ -136,6 +175,7 @@ const fromConversation = (r: ConversationRecord): ConversationRow => ({
   personaVersion: r.persona_version,
   prefixHash: r.prefix_hash,
   model: r.model,
+  closedAt: r.closed_at,
 });
 
 /** Runs `work` in one transaction, rolled back if it throws. */
@@ -194,10 +234,10 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
   const pendingReminders = db.prepare("SELECT * FROM reminders WHERE state = 'pending' ORDER BY due_at, id");
   const pruneReminders = db.prepare("DELETE FROM reminders WHERE state != 'pending' AND fired_at < ?");
 
-  const latestConversation = db.prepare('SELECT * FROM conversations ORDER BY last_at DESC, rowid DESC LIMIT 1');
-  const openConversation = db.prepare(
-    'INSERT OR IGNORE INTO conversations (id, started_at, last_at, persona_version, prefix_hash, model) VALUES (?, ?, ?, ?, ?, ?)',
-  );
+  const latestConversation = db.prepare('SELECT * FROM conversations ORDER BY closed_at IS NULL DESC, rowid DESC LIMIT 1');
+  const closeOpenConversations = db.prepare('UPDATE conversations SET closed_at = ? WHERE closed_at IS NULL');
+  const insertConversation = db.prepare('INSERT INTO conversations (id, started_at, last_at, persona_version, prefix_hash, model) VALUES (?, ?, ?, ?, ?, ?)');
+  const closeConversation = db.prepare('UPDATE conversations SET closed_at = ? WHERE id = ? AND closed_at IS NULL');
   const conversationExists = db.prepare('SELECT 1 FROM conversations WHERE id = ?');
   const conversationMessages = db.prepare('SELECT id, role, content, display FROM messages WHERE conversation_id = ? ORDER BY id');
   const insertTurn = db.prepare(
@@ -208,6 +248,13 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
   const touchConversation = db.prepare('UPDATE conversations SET last_at = ? WHERE id = ?');
   const deleteConversationsBefore = db.prepare('DELETE FROM conversations WHERE last_at < ?');
   const deleteConversations = db.prepare('DELETE FROM conversations');
+  const listMemories = db.prepare('SELECT * FROM memories ORDER BY id');
+  const countMemories = db.prepare('SELECT COUNT(*) AS n FROM memories');
+  const insertMemory = db.prepare('INSERT INTO memories (text, kind, created_at, updated_at) VALUES (?, ?, ?, ?)');
+  const getMemory = db.prepare('SELECT * FROM memories WHERE id = ?');
+  const editMemory = db.prepare('UPDATE memories SET text = ?, updated_at = ? WHERE id = ?');
+  const deleteMemory = db.prepare('DELETE FROM memories WHERE id = ?');
+  const deleteMemories = db.prepare('DELETE FROM memories');
   /** Deleted pages can sit in the write-ahead log until a checkpoint; this moves them into the file, where secure_delete zeroed them. */
   const checkpoint = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
@@ -234,7 +281,12 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
         const found = latestConversation.get() as ConversationRecord | undefined;
         return found ? fromConversation(found) : null;
       },
-      open: (c) => void openConversation.run(c.id, c.startedAt, c.lastAt, c.personaVersion, c.prefixHash, c.model),
+      start: (c) =>
+        inTransaction(db, () => {
+          closeOpenConversations.run(c.startedAt);
+          insertConversation.run(c.id, c.startedAt, c.lastAt, c.personaVersion, c.prefixHash, c.model);
+        }),
+      close: (id, at) => void closeConversation.run(at, id),
       exists: (id) => conversationExists.get(id) !== undefined,
       messages: (id) =>
         (conversationMessages.all(id) as unknown as { id: number; role: StoredRole; content: string; display: string | null }[]).map(
@@ -254,6 +306,29 @@ export function openDatabase(file: string, clock: () => number = Date.now): Data
       },
       deleteAll: () => {
         deleteConversations.run();
+        checkpoint();
+      },
+    },
+    memories: {
+      list: () => (listMemories.all() as unknown as MemoryRecord[]).map(fromMemory),
+      count: () => (countMemories.get() as { n: number }).n,
+      add: (text, kind, at) => Number(insertMemory.run(text, kind, at, at).lastInsertRowid),
+      get: (id) => {
+        const found = getMemory.get(id) as MemoryRecord | undefined;
+        return found ? fromMemory(found) : null;
+      },
+      edit: (id, text, at) => {
+        const changed = Number(editMemory.run(text, at, id).changes) === 1;
+        if (changed) checkpoint();
+        return changed;
+      },
+      remove: (id) => {
+        const removed = Number(deleteMemory.run(id).changes) === 1;
+        if (removed) checkpoint();
+        return removed;
+      },
+      removeAll: () => {
+        deleteMemories.run();
         checkpoint();
       },
     },

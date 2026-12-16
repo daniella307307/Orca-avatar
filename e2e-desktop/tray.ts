@@ -23,7 +23,7 @@ const decodeOctal = (text: string): string =>
 export interface TrayEntry {
   readonly id: number;
   readonly label: string;
-  readonly type: 'standard' | 'separator' | 'checkmark';
+  readonly type: 'standard' | 'separator' | 'checkmark' | 'radio';
   readonly enabled: boolean;
   readonly checked: boolean;
 }
@@ -36,14 +36,15 @@ export async function readTrayMenu(pid: number): Promise<{ readonly bus: string;
   if (bus === null) return null;
   const layout = await busctl(bus, '/com/canonical/dbusmenu', 'com.canonical.dbusmenu', 'GetLayout', 'iias', '0', '-1', '0');
   const entries: TrayEntry[] = [];
-  // busctl prints each child as `(ia{sv}av) <id> <nProps> "key" <sig> <value> ... 0`; the root (id 0) is skipped.
-  for (const m of layout.matchAll(/\(ia\{sv\}av\) ([1-9]\d*) \d+ (.*?) 0(?= \(ia\{sv\}av\)|\s*$)/g)) {
+  // busctl prints `u(ia{sv}av) <revision> 0 <root props> <nChildren>`, then each item as `(ia{sv}av) <id> <nProps> "key" <sig> <value> ... <nChildren>`, a submenu's children following it.
+  const items = layout.slice(layout.indexOf('(ia{sv}av)') + '(ia{sv}av)'.length);
+  for (const m of items.matchAll(/\(ia\{sv\}av\) ([1-9]\d*) \d+ (.*?) \d+(?= \(ia\{sv\}av\)|\s*$)/g)) {
     const props = m[2] as string;
     const prop = (key: string, sig: string): string | undefined => new RegExp(`"${key}" ${sig} ("[^"]*"|\\S+)`).exec(props)?.[1];
     entries.push({
       id: Number(m[1]),
       label: decodeOctal((prop('label', 's') ?? '').replace(/^"|"$/g, '')),
-      type: prop('type', 's') === '"separator"' ? 'separator' : prop('toggle-type', 's') === '"checkmark"' ? 'checkmark' : 'standard',
+      type: prop('type', 's') === '"separator"' ? 'separator' : prop('toggle-type', 's') === '"checkmark"' ? 'checkmark' : prop('toggle-type', 's') === '"radio"' ? 'radio' : 'standard',
       enabled: prop('enabled', 'b') !== 'false',
       checked: prop('toggle-state', 'i') === '1',
     });

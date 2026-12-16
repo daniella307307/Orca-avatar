@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { contextNote, frozenPrefix, parsePersona, PERSONA } from './prompt';
+import { contextNote, frozenPrefix, NO_NOTE_CONTEXT, parsePersona, PERSONA } from './prompt';
 import { localIso } from './time';
 import { TOOL_DEFINITIONS } from './tools';
 
@@ -56,5 +56,26 @@ describe('the context note', () => {
 
   it('says when they have not set a name', () => {
     expect(contextNote(now, { twin: 'Muse', person: null })).toContain('They have not set a name.');
+  });
+});
+
+describe('the mode in the context note', () => {
+  const now = Date.UTC(2026, 11, 11, 12, 3);
+  const names = { twin: 'Muse', person: null };
+
+  it('is one line, and only when a mode is chosen', () => {
+    expect(contextNote(now, names)).not.toContain('Mode:');
+    const line = contextNote(now, names, { spoken: false }, { ...NO_NOTE_CONTEXT, mode: { label: 'Studying', since: now } }).split('\n').filter((l) => l.startsWith('Mode:'));
+    expect(line).toEqual([expect.stringMatching(/^Mode: Studying, since \d\d:\d\d\.$/)]);
+  });
+
+  it('names the day when the mode began on another one, and gives the full date beyond six days', () => {
+    // Local times: the note speaks the machine's own calendar. 11 December 2026 is a Friday.
+    const friday = new Date(2026, 11, 11, 8, 0).getTime();
+    const since = (date: Date) => contextNote(friday, names, { spoken: false }, { ...NO_NOTE_CONTEXT, mode: { label: 'Coding', since: date.getTime() } }).split('\n').find((l) => l.startsWith('Mode:'));
+    expect(since(new Date(2026, 11, 11, 7, 15))).toBe('Mode: Coding, since 07:15.');
+    expect(since(new Date(2026, 11, 10, 22, 30))).toBe('Mode: Coding, since Thursday 22:30.');
+    expect(since(new Date(2026, 11, 5, 9, 0))).toBe('Mode: Coding, since Saturday 09:00.');
+    expect(since(new Date(2026, 11, 4, 9, 0))).toBe('Mode: Coding, since Friday, 4 December 2026, 09:00.');
   });
 });

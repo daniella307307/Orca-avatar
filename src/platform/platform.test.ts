@@ -29,7 +29,7 @@ describe('platform detection', () => {
       },
       onNavigate: () => () => undefined,
       chat: {
-        view: async () => ({ entries: [], turn: null, seq: 0 }),
+        view: async () => ({ entries: [], turn: null, closed: false, seq: 0 }),
         send: async () => ({ ok: false, error: 'empty' }),
         stop: async () => undefined,
         newChat: async () => undefined,
@@ -59,6 +59,15 @@ describe('platform detection', () => {
         onChange: () => () => undefined,
         onSpeech: () => () => undefined,
       },
+      context: {
+        setMode: async () => ({ ok: true, state: { mode: null } }),
+        set: async () => undefined,
+        pause: async () => undefined,
+        resume: async () => undefined,
+        clearLog: async () => undefined,
+      },
+      memory: { list: async () => [], edit: async () => ({ ok: false, error: 'not-found' }), remove: async () => undefined, undo: async () => undefined, forgetAll: async () => undefined, onChange: () => () => undefined },
+      onSay: () => () => undefined,
     };
     const p = detectPlatform({ orca: bridge });
     expect(p.kind).toBe('desktop');
@@ -68,6 +77,6 @@ describe('platform detection', () => {
   });
 
   it('lists exactly the keys the bridge needs', () => {
-    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice']);
+    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'memory', 'onSay']);
   });
 });

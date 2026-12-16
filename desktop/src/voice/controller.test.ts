@@ -106,7 +106,7 @@ const frame = (level = 0.3) => Float32Array.from({ length: VOICE_FRAME }, (_, i)
 const chat = (voice: Voice, ...events: ChatEvent[]) => events.forEach((e) => voice.chat(e));
 const streaming = (text: string, seq = 1): ChatEvent => ({ type: 'streaming', text, seq });
 const settled = (problem: Extract<ChatEvent, { type: 'settled' }>['problem'] = null, seq = 99): ChatEvent => ({ type: 'settled', view: null, problem, returned: null, seq });
-const thinking: ChatEvent = { type: 'thinking', entry: { id: 'p', kind: 'user', text: 'x' }, seq: 0 };
+const thinking: ChatEvent = { type: 'thinking', entry: { id: 'p', kind: 'user', text: 'x' }, newChat: false, seq: 0 };
 const phase = (r: Rig) => r.voice.status().phase;
 
 function listening(r: Rig, from: OrcaWindow = 'companion') {

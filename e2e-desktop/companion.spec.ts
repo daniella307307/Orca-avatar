@@ -187,6 +187,8 @@ test('clicking her in the companion says hi, the world sees it, and only the han
   const dragAreas = await companion.evaluate(() => [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).getPropertyValue('app-region') === 'drag').length);
   expect(dragAreas).toBe(1);
 
+  // Recording is opt-in; the history check below needs it on.
+  await world.evaluate(() => window.orca!.context.set('recording', true));
   await companion.mouse.click(target.x, target.y);
   await expect.poll(() => herState(companion), { intervals: [50] }).toBe('interacting');
   // Relayed to the world's engine, and folded once into the shared history by main.

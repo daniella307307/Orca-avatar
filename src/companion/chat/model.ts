@@ -7,13 +7,14 @@ export interface ChatState {
   readonly turn: ChatTurn | null;
   /** Why the last turn ended early, until the next message. */
   readonly problem: ChatProblem | null;
+  readonly closed: boolean;
   /** The number of main's last event this state holds. */
   readonly seq: number;
 }
 
-export const EMPTY_CHAT: ChatState = { entries: [], turn: null, problem: null, seq: 0 };
+export const EMPTY_CHAT: ChatState = { entries: [], turn: null, problem: null, closed: false, seq: 0 };
 
-export const fromSnapshot = (snapshot: ChatSnapshot): ChatState => ({ ...EMPTY_CHAT, entries: snapshot.entries, turn: snapshot.turn, seq: snapshot.seq });
+export const fromSnapshot = (snapshot: ChatSnapshot): ChatState => ({ ...EMPTY_CHAT, entries: snapshot.entries, turn: snapshot.turn, closed: snapshot.closed, seq: snapshot.seq });
 
 type TurnEvent = Extract<ChatEventBody, { readonly type: 'thinking' | 'streaming' | 'action' }>;
 
@@ -38,14 +39,14 @@ export function reduceChat(state: ChatState, event: ChatEvent): ChatState {
   const { seq } = event;
   switch (event.type) {
     case 'thinking':
-      return { ...state, problem: null, turn: advanceTurn(state.turn, event), seq };
+      return { ...state, entries: event.newChat ? [] : state.entries, problem: null, closed: false, turn: advanceTurn(state.turn, event), seq };
     case 'streaming':
     case 'action':
       return { ...state, turn: advanceTurn(state.turn, event), seq };
     case 'settled':
-      return { entries: event.view?.entries ?? state.entries, turn: null, problem: event.problem, seq };
+      return { entries: event.view?.entries ?? state.entries, turn: null, problem: event.problem, closed: event.view?.closed ?? state.closed, seq };
     case 'reset':
-      return { ...EMPTY_CHAT, entries: event.view.entries, turn: event.view.turn, seq };
+      return { ...EMPTY_CHAT, entries: event.view.entries, turn: event.view.turn, closed: event.view.closed, seq };
   }
 }
 
