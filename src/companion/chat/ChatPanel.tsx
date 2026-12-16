@@ -3,7 +3,7 @@ import { ModeControl } from '../../context/ModeControl';
 import { FocusControl } from '../../focus/FocusControl';
 import { useMemories } from '../../context/useMemories';
 import { describeShare, sharePreview, type Share } from '../../context/share';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type ShareLink, type VoiceLink } from '../../platform/contract';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ChatProvider, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type ShareLink, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
@@ -11,7 +11,7 @@ import { MicIndicator } from '../../voice/MicIndicator';
 import { useVoiceStatus } from '../../voice/useVoiceStatus';
 import { ChatSettings } from './ChatSettings';
 import { followChat } from './followChat';
-import { EMPTY_CHAT, PROBLEM_LINES, visibleLines, type ChatState } from './model';
+import { EMPTY_CHAT, PROBLEM_PLAIN, PROBLEM_SAID, visibleLines, type ChatState } from './model';
 import s from './Chat.module.css';
 
 /**
@@ -54,8 +54,33 @@ export function useShare(link: ShareLink | undefined): Share | null {
   return link ? pending : null;
 }
 
-const NOTICE =
-  'Sent to Anthropic’s Claude: the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
+const SENT =
+  'the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off.';
+
+/** Where every message goes, for whoever answers. */
+const NOTICES: Readonly<Record<ChatProvider, string>> = {
+  claude: `Sent to Anthropic’s Claude: ${SENT} Nothing else goes to Claude. History stays on this computer.`,
+  openrouter: `Sent to OpenRouter and to the company that runs the free model you picked: ${SENT} Whether they may log it or train on it depends on that company and on your OpenRouter privacy settings (openrouter.ai/settings/privacy). Nothing else goes to them. History stays on this computer.`,
+};
+
+/** Who answers, as main says. Asked again whenever the chat starts over, which every switch of provider does, and when settings close. */
+function useProvider(assistant: AssistantLink, chat: ChatLink, settings: boolean): ChatProvider {
+  const [provider, setProvider] = useState<ChatProvider>('claude');
+  useEffect(() => {
+    if (settings) return;
+    let current = true;
+    const ask = () => void assistant.status().then((status) => current && setProvider(status.provider));
+    ask();
+    const stop = chat.onEvent((event) => {
+      if (event.type === 'reset') ask();
+    });
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [assistant, chat, settings]);
+  return provider;
+}
 
 function UndoRemembered({ id, memories, undo }: { id: number; memories: readonly { readonly id: number }[] | null; undo: (id: number) => void }) {
   if (memories && !memories.some((m) => m.id === id)) return <span className={s.undone}>Removed</span>;
@@ -93,7 +118,8 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
   const input = useRef<HTMLTextAreaElement>(null);
   const lines = visibleLines(state);
   const busy = state.turn !== null;
-  const problem = state.problem && PROBLEM_LINES[state.problem];
+  const provider = useProvider(assistant, chat, settings);
+  const problem = state.problem && { said: PROBLEM_SAID[state.problem], plain: PROBLEM_PLAIN[provider][state.problem] };
 
   // A message she could not answer comes back to the input, unless something new was typed meanwhile.
   useEffect(
@@ -163,7 +189,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
           <li className={s.problem} role="status">
             <p>{problem.said}</p>
             {problem.plain && <p className={s.plain}>{problem.plain}</p>}
-            {(state.problem === 'no-credentials' || state.problem === 'auth' || state.problem === 'model' || state.problem === 'rejected') && (
+            {(state.problem === 'no-credentials' || state.problem === 'no-model' || state.problem === 'auth' || state.problem === 'model' || state.problem === 'rejected') && (
               <button type="button" className={s.tool} onClick={() => setSettings(true)}>
                 Open chat settings
               </button>
@@ -172,7 +198,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
         )}
         {state.closed && !busy && <li className={s.closed}>Your next message starts a new chat, so what she forgot is not sent again.</li>}
       </ol>
-      <p className={s.notice}>{NOTICE}</p>
+      <p className={s.notice}>{NOTICES[provider]}</p>
       <MicIndicator status={voiceStatus} className={s.micIndicator} />
       {voiceLine && (
         <p className={s.voiceLine} role="status">
@@ -183,7 +209,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
         <section className={s.attachment} aria-label="Text from VS Code, waiting">
           <p className={s.attachmentTitle}>From VS Code: {describeShare(waiting)}</p>
           <pre className={s.preview}>{sharePreview(waiting.text)}</pre>
-          <p className={s.attachmentNote}>Nothing goes to Claude until you press Send. It goes with your next message.</p>
+          <p className={s.attachmentNote}>Nothing is sent until you press Send. It goes with your next message.</p>
           <div className={s.attachmentActions}>
             <button type="button" className={s.send} aria-label="Send the text from VS Code" disabled={busy} onClick={() => void send()}>
               Send

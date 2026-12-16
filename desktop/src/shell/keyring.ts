@@ -1,4 +1,5 @@
 import { safeStorage } from 'electron';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Keyring } from '../assistant/credentials';
 
 /**
@@ -13,3 +14,26 @@ export const electronKeyring = (): Keyring => ({
   encrypt: (plain) => safeStorage.encryptString(plain),
   decrypt: (cipher) => safeStorage.decryptString(cipher),
 });
+
+/**
+ * The e2e's keyring (`ORCA_E2E_KEYRING=ephemeral`), since the e2e runs with `--password-store=basic`
+ * and so has no real one. It encrypts for real, with a key that lives only in this process's memory:
+ * nothing it saved can be read after the app quits.
+ */
+export function ephemeralKeyring(): Keyring {
+  const secret = randomBytes(32);
+  return {
+    usable: () => true,
+    encrypt(plain) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', secret, iv);
+      const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), body]);
+    },
+    decrypt(sealed) {
+      const decipher = createDecipheriv('aes-256-gcm', secret, sealed.subarray(0, 12));
+      decipher.setAuthTag(sealed.subarray(12, 28));
+      return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString('utf8');
+    },
+  };
+}

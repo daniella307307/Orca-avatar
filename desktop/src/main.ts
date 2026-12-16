@@ -15,8 +15,9 @@ import { createMemory } from './context/memory';
 import { createFocus, parseMinuteMs } from './focus/focus';
 import { createFocusNotices } from './focus/notify';
 import { createFocusScheduler } from './focus/scheduler';
-import { createAssistant, PRUNE_EVERY_MS } from './assistant/assistant';
-import { createCredentials } from './assistant/credentials';
+import { createAssistant, OPENROUTER_KEY, PRUNE_EVERY_MS } from './assistant/assistant';
+import { createCredentials, savedSecret } from './assistant/credentials';
+import { openRouterUrl } from './assistant/openrouter';
 import { frozenPrefix, PERSONA } from './assistant/prompt';
 import { createScriptedProvider, demoScript } from './assistant/scripted';
 import { createReminderNotices } from './reminders/notify';
@@ -26,7 +27,7 @@ import { APP_SCHEME, createAppHandler } from './shell/appProtocol';
 import { COMPANION_SIZE, createCompanion } from './shell/companion';
 import { registerIpc } from './shell/ipc';
 import { createKeybinding, systemGsettings } from './shell/keybinding';
-import { electronKeyring } from './shell/keyring';
+import { electronKeyring, ephemeralKeyring } from './shell/keyring';
 import { launchAction, parseLaunchIntent, profileDir, type LaunchIntent } from './shell/launch';
 import { placeCompanion } from './shell/placement';
 import { installSecurity } from './shell/security';
@@ -205,13 +206,15 @@ if (!app.requestSingleInstanceLock()) {
       tick: () => tray?.refresh(),
     });
 
+    const keyring = process.env['ORCA_E2E_KEYRING'] === 'ephemeral' ? ephemeralKeyring() : electronKeyring();
     const assistant = createAssistant({
       kv: db.kv,
       conversations: db.conversations,
       prefix: frozenPrefix(PERSONA),
-      credentials: createCredentials({ kv: db.kv, keyring: electronKeyring(), env: process.env, hasProfile: async () => (await loadConfig()) !== null }),
+      credentials: createCredentials({ kv: db.kv, keyring, env: process.env, hasProfile: async () => (await loadConfig()) !== null }),
       // The live e2e and the RAM runs: she answers from a script, and nothing goes to Anthropic.
       scripted: process.env['ORCA_E2E_ASSISTANT'] === 'scripted' ? createScriptedProvider(demoScript(Date.now), { wordMs: 60 }) : null,
+      openRouter: { key: savedSecret(db.kv, keyring, OPENROUTER_KEY), baseUrl: openRouterUrl(process.env) },
       reminders,
       openWorld: (route) => world.show(route),
       context,

@@ -354,6 +354,6 @@ test('without Claude access, words said into the world’s microphone come back 
 
   await world.getByRole('button', { name: 'Talk to Muse' }).click();
   await expect.poll(() => phasesOn(world), { timeout: 60_000 }).toBe('listening > hearing > transcribing > speaking > ready');
-  await expect(world.getByText('I’d love to chat, but I can’t reach Claude yet.')).toBeVisible();
+  await expect(world.getByText('I’d love to chat, but I’m not connected yet.')).toBeVisible();
   await expect(world.getByLabel('Message Muse')).toHaveValue('What should I wear today?');
 });

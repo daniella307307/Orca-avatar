@@ -60,13 +60,13 @@ export default function VoicePage({ link }: { link: VoiceLink }) {
 
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>What voice does</h2>
-        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude as a chat message, and speaks the reply in her own voice. Two optional switches below let you interrupt her by talking and wake her by saying “Hey Orca”.{status && !status.interrupt && !status.wake.on ? ' Both are off.' : ''}</p>
+        <p>Press her microphone button and talk. She turns your speech into text, sends that text to Claude, or to OpenRouter if you chose it in chat settings, as a chat message, and speaks the reply in her own voice. Two optional switches below let you interrupt her by talking and wake her by saying “Hey Orca”.{status && !status.interrupt && !status.wake.on ? ' Both are off.' : ''}</p>
         <ul className={s.points}>
           <li>
             <strong>Stays on this computer:</strong> the microphone sound, the speech models and her voice. No audio ever leaves it, and none is saved.
           </li>
           <li>
-            <strong>Goes to Claude:</strong> the text of what you said and a note that you said it aloud, with the same context as a typed message, listed on the Privacy page. Like any message, it is also kept in your chat history on this computer.
+            <strong>Goes to Claude, or to OpenRouter if you chose it:</strong> the text of what you said and a note that you said it aloud, with the same context as a typed message, listed on the Privacy page. Like any message, it is also kept in your chat history on this computer.
           </li>
           <li>
             <strong>The microphone</strong> is closed unless you press her button or Test microphone, or turn on one of the switches. With nothing switched on, it is open only while she is listening and for a test. If you turn on interrupting it is also open while she talks, and if you turn on the wake word it is also open while she is ready. Those two use small models that hear whether someone is speaking, or the phrase “Hey Orca”, and record nothing; interrupting holds the last moment, under a second, in memory so your first words are not lost. Only her own window can use it, and when it is open for anything but a listen you pressed for, a banner on her, in the tray and on this page says so.

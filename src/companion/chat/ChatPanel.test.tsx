@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Memory } from '../../context/memory';
 import type { Share } from '../../context/share';
-import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot, MemoryLink, ShareLink } from '../../platform/contract';
+import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot, MemoryLink, OpenRouterModel, ShareLink } from '../../platform/contract';
 import { fakeVoice, status as voiceStatus } from '../../voice/testing';
 import { ChatPanel } from './ChatPanel';
 
@@ -50,9 +50,15 @@ function fakeShare(first: Share | null = null) {
   return { link, calls, change: (next: Share | null) => act(async () => listeners.forEach((l) => l(next))) };
 }
 
+const FREE: readonly OpenRouterModel[] = [
+  { id: 'vendor/small-model:free', name: 'Small Model (free)' },
+  { id: 'vendor/big-model:free', name: 'Big Model (free)' },
+];
+
 function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
   const received: unknown[] = [];
-  let status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5', ...initial };
+  const listed: string[] = [];
+  let status: AssistantStatus = { provider: 'claude', credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5', openRouter: { keySaved: false, model: null }, ...initial };
   const assistant: AssistantLink = {
     status: async () => status,
     saveKey: async (key) => {
@@ -64,8 +70,19 @@ function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
     removeKey: async () => (status = { ...status, keySaved: false, credentials: 'none' }),
     setRetention: async (days) => (status = { ...status, retentionDays: days }),
     setModel: async (model) => ({ ok: true, status: (status = { ...status, model }) }),
+    setProvider: async (provider) => (status = { ...status, provider }),
+    saveOpenRouterKey: async (key) => {
+      received.push(key);
+      return { ok: true, status: (status = { ...status, openRouter: { ...status.openRouter, keySaved: true } }) };
+    },
+    removeOpenRouterKey: async () => (status = { ...status, openRouter: { ...status.openRouter, keySaved: false } }),
+    openRouterModels: async () => {
+      listed.push('list');
+      return { ok: true, models: FREE };
+    },
+    setOpenRouterModel: async (id) => ({ ok: true, status: (status = { ...status, openRouter: { ...status.openRouter, model: id } }) }),
   };
-  return { assistant, received };
+  return { assistant, received, listed };
 }
 
 const show = async (chat: ChatLink, assistant = fakeAssistant().assistant) => {
@@ -145,9 +162,25 @@ describe('the chat', () => {
     await show(chat);
     await emit({ type: 'thinking', entry: { id: 'p', kind: 'user', text: 'Hello?' }, newChat: false });
     await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'offline', returned: { text: 'Hello?', to: 'companion' } });
-    expect(screen.getByText('I can’t reach Claude from here right now.')).toBeTruthy();
+    expect(screen.getByText('I can’t get through from here right now.')).toBeTruthy();
     expect(screen.getByText(/could not connect to Anthropic/)).toBeTruthy();
     expect(input().value).toBe('Hello?');
+  });
+
+  it('words a problem for OpenRouter when OpenRouter answers, the free limit plainly', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat, fakeAssistant({ provider: 'openrouter' }).assistant);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'rate-limit', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText(/OpenRouter’s limit for free models was reached\. Free models allow 50 requests a day/)).toBeTruthy();
+    expect(screen.queryByText(/Anthropic/)).toBeNull();
+  });
+
+  it('says to pick a model when OpenRouter has none, and points to the settings', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat, fakeAssistant({ provider: 'openrouter', openRouter: { keySaved: true, model: null } }).assistant);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'no-model', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText(/Pick one of OpenRouter’s free models in chat settings/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
   });
 
   it('gives the message back every time, the same message twice included', async () => {
@@ -203,6 +236,19 @@ describe('the chat', () => {
     const notice = screen.getByText(/^Sent to Anthropic’s Claude:/).textContent;
     expect(notice).toMatch(/the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
     expect(notice).toMatch(/Nothing else goes to Claude\./);
+  });
+
+  it('names OpenRouter and the model’s company as where it goes when OpenRouter answers, and follows a switch', async () => {
+    const { chat, emit } = fakeChat();
+    const { assistant } = fakeAssistant({ provider: 'openrouter' });
+    await show(chat, assistant);
+    const notice = screen.getByText(/^Sent to OpenRouter and to the company that runs the free model you picked:/).textContent;
+    expect(notice).toMatch(/your memories, whether you spoke aloud/);
+    expect(notice).toMatch(/depends on that company and on your OpenRouter privacy settings \(openrouter\.ai\/settings\/privacy\)/);
+    expect(notice).not.toMatch(/Claude/);
+    await assistant.setProvider('claude');
+    await emit({ type: 'reset', view: { entries: [], turn: null, closed: false } });
+    expect(screen.getByText(/^Sent to Anthropic’s Claude:/)).toBeTruthy();
   });
 
   describe('once she forgot something', () => {
@@ -298,6 +344,58 @@ describe('chat settings', () => {
     await act(async () => undefined);
     expect(select.value).toBe('claude-sonnet-5-5');
     expect(screen.getByText('Model saved. Your next message starts a new chat with it.')).toBeTruthy();
+  });
+
+  it('says where messages go with OpenRouter beside the switch, before it is on', async () => {
+    const { assistant } = fakeAssistant();
+    await open(assistant);
+    const choice = screen.getByRole('radio', { name: 'OpenRouter, free models' }) as HTMLInputElement;
+    expect(choice.checked).toBe(false);
+    expect((screen.getByRole('radio', { name: 'Claude (default)' }) as HTMLInputElement).checked).toBe(true);
+    const said = screen.getByTestId('openrouter-privacy').textContent;
+    expect(said).toMatch(/goes to OpenRouter and to the company that runs the free model you pick/);
+    expect(said).toMatch(/openrouter\.ai\/settings\/privacy/);
+    expect(said).toMatch(/50 requests a day/);
+  });
+
+  it('switches to OpenRouter, saves its key once, and lists free models only when the picker opens', async () => {
+    const { assistant, received, listed } = fakeAssistant();
+    await open(assistant);
+    fireEvent.click(screen.getByRole('radio', { name: 'OpenRouter, free models' }));
+    await act(async () => undefined);
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    expect(screen.getByTestId('openrouter-model').textContent).toBe('No model picked yet. Pick one to chat.');
+    expect(listed).toEqual([]);
+
+    const OR_KEY = 'sk-or-test-0000-not-a-real-key';
+    fireEvent.change(screen.getByLabelText('OpenRouter API key'), { target: { value: OR_KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save OpenRouter key' }));
+    await act(async () => undefined);
+    expect(received).toEqual([OR_KEY]);
+    expect(screen.getByText('An OpenRouter key is saved, encrypted by your system keyring.')).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(OR_KEY);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a free model…' }));
+    await act(async () => undefined);
+    expect(listed).toEqual(['list']);
+    const select = screen.getByLabelText('Free model') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'vendor/small-model:free', 'vendor/big-model:free']);
+    fireEvent.change(select, { target: { value: 'vendor/big-model:free' } });
+    await act(async () => undefined);
+    expect(screen.getByTestId('openrouter-model').textContent).toBe('Chosen: Big Model (free)');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await act(async () => undefined);
+    expect(listed).toEqual(['list', 'list']);
+  });
+
+  it('keeps showing the chosen model after it leaves the free list', async () => {
+    const { assistant } = fakeAssistant({ provider: 'openrouter', openRouter: { keySaved: true, model: 'vendor/gone:free' } });
+    await open(assistant);
+    expect(screen.getByTestId('openrouter-model').textContent).toBe('Chosen: vendor/gone:free');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a free model…' }));
+    await act(async () => undefined);
+    expect(screen.getByTestId('openrouter-model').textContent).toBe('Chosen: vendor/gone:free (no longer on OpenRouter’s free list)');
+    expect((screen.getByLabelText('Free model') as HTMLSelectElement).value).toBe('vendor/gone:free');
   });
 
   it('changes how long conversations are kept', async () => {
@@ -434,7 +532,7 @@ describe('text from VS Code waiting in the chat', () => {
     expect(box.getByText('From VS Code: 12 lines of TypeScript')).toBeTruthy();
     expect(box.getByText(/const line0 = 0;/)).toBeTruthy();
     expect(box.queryByText(/const line11/)).toBeNull();
-    expect(box.getByText(/Nothing goes to Claude until you press Send/)).toBeTruthy();
+    expect(box.getByText(/Nothing is sent until you press Send/)).toBeTruthy();
     expect(calls).toEqual([]);
   });
 

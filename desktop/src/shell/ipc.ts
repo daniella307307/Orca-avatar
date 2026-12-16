@@ -111,6 +111,12 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
   handle(IPC.assistantRemoveKey, () => assistant.removeKey());
   handle(IPC.assistantSetRetention, (_sender, days) => assistant.setRetention(days));
   handle(IPC.assistantSetModel, (_sender, model) => assistant.setModel(model));
+  handle(IPC.assistantSetProvider, (_sender, provider) => assistant.setProvider(provider));
+  // Like the Claude key: it arrives once, and the answer says only whether it was saved.
+  handle(IPC.assistantSaveOpenRouterKey, (_sender, key) => assistant.saveOpenRouterKey(key));
+  handle(IPC.assistantRemoveOpenRouterKey, () => assistant.removeOpenRouterKey());
+  handle(IPC.assistantOpenRouterModels, () => assistant.openRouterModels());
+  handle(IPC.assistantSetOpenRouterModel, (_sender, id) => assistant.setOpenRouterModel(id));
   // Only her own page may resize her.
   handle(IPC.companionExpand, (sender, expanded) => {
     if (companion.owns(sender) && typeof expanded === 'boolean') companion.setExpanded(expanded);

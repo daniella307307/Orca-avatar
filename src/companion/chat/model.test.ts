@@ -1,5 +1,5 @@
 import type { ChatEntry, ChatEventBody } from '../../platform/contract';
-import { EMPTY_CHAT, fromSnapshot, PROBLEM_LINES, reduceChat, visibleLines, type ChatState } from './model';
+import { EMPTY_CHAT, fromSnapshot, PROBLEM_PLAIN, PROBLEM_SAID, reduceChat, visibleLines, type ChatState } from './model';
 
 const entry = (id: string, kind: ChatEntry['kind'], text: string): ChatEntry => ({ id, kind, text });
 const texts = (state: ChatState) => visibleLines(state).map((l) => [l.kind, l.text]);
@@ -58,6 +58,18 @@ describe('the chat as a turn runs', () => {
   });
 });
 
-it('words every problem in character', () => {
-  for (const line of Object.values(PROBLEM_LINES)) expect(line.said).toMatch(/\S/);
+it('words every problem in character, naming no service, so the line is true whoever answers', () => {
+  for (const said of Object.values(PROBLEM_SAID)) {
+    expect(said).toMatch(/\S/);
+    expect(said).not.toMatch(/Claude|Anthropic|OpenRouter/);
+  }
+});
+
+it('says plainly which service a problem came from', () => {
+  expect(PROBLEM_PLAIN.claude.offline).toMatch(/Anthropic/);
+  for (const problem of ['no-credentials', 'no-model', 'auth', 'offline', 'rate-limit', 'unavailable', 'model', 'rejected', 'refused'] as const) {
+    expect(PROBLEM_PLAIN.openrouter[problem]).not.toMatch(/Claude declined|Anthropic/);
+  }
+  expect(PROBLEM_PLAIN.openrouter['rate-limit']).toMatch(/50 requests a day/);
+  expect(PROBLEM_PLAIN.openrouter['no-model']).toMatch(/Pick one of OpenRouter’s free models/);
 });

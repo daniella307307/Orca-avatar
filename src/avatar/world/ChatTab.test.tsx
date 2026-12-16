@@ -17,7 +17,7 @@ function desktopWith(entries: { id: string; kind: 'user' | 'reply'; text: string
     onEvent: (l) => (listeners.add(l), () => listeners.delete(l)),
   };
   const voice = fakeVoice(status({ phase: 'ready' }));
-  const desktop = { chat, voice: voice.link, assistant: {} } as unknown as DesktopCapabilities;
+  const desktop = { chat, voice: voice.link, assistant: { status: async () => ({ provider: 'claude' }) } } as unknown as DesktopCapabilities;
   return { desktop, sent, voice, emit: (event: ChatEvent) => act(async () => listeners.forEach((l) => l(event))) };
 }
 

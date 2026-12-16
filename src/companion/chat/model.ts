@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatEvent, ChatEventBody, ChatProblem, ChatSnapshot, ChatTurn } from '../../platform/contract';
+import type { ChatEntry, ChatEvent, ChatEventBody, ChatProblem, ChatProvider, ChatSnapshot, ChatTurn } from '../../platform/contract';
 
 /** What the chat shows: the stored conversation, then the turn in progress. */
 export interface ChatState {
@@ -57,25 +57,55 @@ export function visibleLines(state: ChatState): ChatEntry[] {
   return lines;
 }
 
-/** Each problem twice: her line, in character, then what happened, plainly. */
-export const PROBLEM_LINES: Readonly<Record<ChatProblem, { readonly said: string; readonly plain: string | null }>> = {
-  'no-credentials': {
-    said: 'I’d love to chat, but I can’t reach Claude yet.',
-    plain: 'Chat needs Claude access: set ANTHROPIC_API_KEY, paste an API key in chat settings, or sign in with `ant auth login`.',
+/** Her line for each problem, in character. It never names a service, so it is true whoever answers, and voice can say it. */
+export const PROBLEM_SAID: Readonly<Record<ChatProblem, string>> = {
+  'no-credentials': 'I’d love to chat, but I’m not connected yet.',
+  'no-model': 'I’d love to chat, but I need a model picked first.',
+  auth: 'My pass wasn’t accepted just now.',
+  offline: 'I can’t get through from here right now.',
+  'rate-limit': 'That’s a lot of chatting. I need a break before the next one.',
+  unavailable: 'Everything’s swamped at the moment.',
+  model: 'I can’t find the model I’m set to use.',
+  rejected: 'My request won’t go through the way I’m set up.',
+  refused: 'That one isn’t something I can help with.',
+  'cut-short': 'I ran out of room mid-thought.',
+  full: 'This chat has grown too long for me to follow.',
+  'tool-limit': 'I got tangled up trying to do that.',
+  stopped: 'Okay, stopping there.',
+  failed: 'Something went wrong on my side.',
+};
+
+const CLAUDE_PLAIN: Readonly<Record<ChatProblem, string | null>> = {
+  'no-credentials': 'Chat needs Claude access: set ANTHROPIC_API_KEY, paste an API key in chat settings, or sign in with `ant auth login`.',
+  'no-model': 'Pick a model in chat settings.',
+  auth: 'Anthropic refused the credentials (sign-in, permission or billing). Check them in chat settings.',
+  offline: 'ORCA could not connect to Anthropic. Check the internet connection and try again.',
+  'rate-limit': 'Anthropic’s rate limit was reached. Wait a little and send it again.',
+  unavailable: 'Anthropic’s service is overloaded or unavailable. Try again shortly.',
+  model: 'The model in chat settings does not exist, or this account cannot use it.',
+  rejected: 'Anthropic refused the request as invalid, so sending it again will not help. Choose another model in chat settings, or start a new chat.',
+  refused: 'Claude declined to answer this message.',
+  'cut-short': 'The reply hit its length limit and was cut short.',
+  full: 'The conversation no longer fits. Start a new chat to keep talking.',
+  'tool-limit': 'She stopped after too many actions in one reply. Try asking more simply.',
+  stopped: null,
+  failed: 'The request failed. Try sending it again.',
+};
+
+/** What happened, plainly, for whoever answers. */
+export const PROBLEM_PLAIN: Readonly<Record<ChatProvider, Readonly<Record<ChatProblem, string | null>>>> = {
+  claude: CLAUDE_PLAIN,
+  openrouter: {
+    ...CLAUDE_PLAIN,
+    'no-credentials': 'Chat through OpenRouter needs an OpenRouter API key. Paste one in chat settings, or switch back to Claude.',
+    'no-model': 'Pick one of OpenRouter’s free models in chat settings. ORCA does not pick one for you.',
+    auth: 'OpenRouter refused the key. Check it in chat settings.',
+    offline: 'ORCA could not connect to OpenRouter. Check the internet connection and try again.',
+    'rate-limit':
+      'OpenRouter’s limit for free models was reached. Free models allow 50 requests a day, or 1000 a day once your OpenRouter account has bought at least 10 credits, and a reply where she uses a tool takes more than one. Try again later, or switch to Claude in chat settings.',
+    unavailable: 'OpenRouter, or the company that runs this model, is unavailable right now. Try again shortly, or pick another free model.',
+    model: 'OpenRouter does not offer the model in chat settings any more. Pick another free model.',
+    rejected: 'OpenRouter refused the request as invalid, so sending it again will not help. Pick another free model in chat settings, or start a new chat.',
+    refused: 'The model declined to answer this message.',
   },
-  auth: { said: 'Claude didn’t accept my pass just now.', plain: 'Anthropic refused the credentials (sign-in, permission or billing). Check them in chat settings.' },
-  offline: { said: 'I can’t reach Claude from here right now.', plain: 'ORCA could not connect to Anthropic. Check the internet connection and try again.' },
-  'rate-limit': { said: 'That’s a lot of chatting at once. Give me a minute?', plain: 'Anthropic’s rate limit was reached. Wait a little and send it again.' },
-  unavailable: { said: 'Claude is swamped at the moment.', plain: 'Anthropic’s service is overloaded or unavailable. Try again shortly.' },
-  model: { said: 'I can’t find the model I’m set to use.', plain: 'The model in chat settings does not exist, or this account cannot use it.' },
-  rejected: {
-    said: 'Claude won’t take my request the way I’m set up.',
-    plain: 'Anthropic refused the request as invalid, so sending it again will not help. Choose another model in chat settings, or start a new chat.',
-  },
-  refused: { said: 'That one isn’t something I can help with.', plain: 'Claude declined to answer this message.' },
-  'cut-short': { said: 'I ran out of room mid-thought.', plain: 'The reply hit its length limit and was cut short.' },
-  full: { said: 'This chat has grown too long for me to follow.', plain: 'The conversation no longer fits. Start a new chat to keep talking.' },
-  'tool-limit': { said: 'I got tangled up trying to do that.', plain: 'She stopped after too many actions in one reply. Try asking more simply.' },
-  stopped: { said: 'Okay, stopping there.', plain: null },
-  failed: { said: 'Something went wrong on my side.', plain: 'The request failed. Try sending it again.' },
 };

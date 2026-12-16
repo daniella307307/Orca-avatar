@@ -302,7 +302,7 @@ test('pausing context leaves the session running, her note without its line, and
   const her = await expand(shell.app);
   const panel = await worldAt(shell.app, '/privacy');
   await panel.getByRole('group', { name: 'Pause context' }).getByRole('button', { name: 'Pause for 1 hour' }).click();
-  await expect(panel.getByText(/Context paused until \d/)).toBeVisible();
+  await expect(panel.getByText(/Context paused until (?:[A-Z][a-z]{2} )?\d/)).toBeVisible();
 
   await clickTray(shell.app, '90 minutes');
   await expect(chipTime(her)).toContainText('Focus:');

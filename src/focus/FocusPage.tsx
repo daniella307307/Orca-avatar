@@ -50,7 +50,7 @@ export default function FocusPage({ link }: { link: FocusLink }) {
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>Gentle check-ins</h2>
         <p>
-          When a session you started runs long, she may check in: 60 minutes after its planned end, or 90 minutes into one with no end, and at least an hour apart. She says it in her own words, with no Claude request. She never checks in because of anything you do on this computer. ORCA keeps no totals, streaks or history of your sessions. The last 20 context events on the privacy page show when sessions started and ended, until you clear them. Her notes about a running session, and the sessions she started or ended for you, stay with that conversation until it is deleted. The timer you asked for, at the planned end, always shows.
+          When a session you started runs long, she may check in: 60 minutes after its planned end, or 90 minutes into one with no end, and at least an hour apart. She says it in her own words, with no request to Claude or OpenRouter. She never checks in because of anything you do on this computer. ORCA keeps no totals, streaks or history of your sessions. The last 20 context events on the privacy page show when sessions started and ended, until you clear them. Her notes about a running session, and the sessions she started or ended for you, stay with that conversation until it is deleted. The timer you asked for, at the planned end, always shows.
         </p>
         {checkIns.unreadable && (
           <p className={s.status} role="status">

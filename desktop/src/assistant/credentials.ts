@@ -41,6 +41,38 @@ export interface Credentials {
 /** The saved key, encrypted by the keyring, base64. A `shell.*` key: pages can never read it. */
 export const SAVED_KEY = 'shell.assistant.key';
 
+/** One key, encrypted by the OS keyring, in one `shell.*` row. Pages can never read it, and nothing here logs it. */
+export interface SavedSecret {
+  /** The key, or null when none is saved or it no longer decrypts. */
+  read(): string | null;
+  saved(): boolean;
+  /** Refused without a real keyring: the key would sit on disk in plain text. */
+  save(key: string): { ok: true } | { ok: false; error: 'no-keyring' };
+  remove(): void;
+}
+
+export function savedSecret(kv: Kv, keyring: Keyring, row: string, log: Pick<Console, 'warn'> = console): SavedSecret {
+  return {
+    read() {
+      const stored = kv.get(row);
+      if (stored === null) return null;
+      try {
+        return keyring.decrypt(Buffer.from(stored, 'base64'));
+      } catch (error) {
+        log.warn(`[orca] the saved key in ${row} could not be decrypted (${error instanceof Error ? error.name : 'unknown error'}); remove it and save it again`);
+        return null;
+      }
+    },
+    saved: () => kv.get(row) !== null,
+    save(key) {
+      if (!keyring.usable()) return { ok: false, error: 'no-keyring' };
+      kv.set(row, keyring.encrypt(key).toString('base64'));
+      return { ok: true };
+    },
+    remove: () => kv.remove(row),
+  };
+}
+
 /** The shape of an Anthropic API key. Checked before anything is stored; the key itself is never echoed. */
 const API_KEY = /^sk-ant-[A-Za-z0-9_-]{8,256}$/;
 
@@ -52,17 +84,8 @@ const defaultClient = (apiKey?: string) => (apiKey === undefined ? new Anthropic
 export function createCredentials({ kv, keyring, env, hasProfile, makeClient = defaultClient, log = console }: CredentialDeps): Credentials {
   let source: CredentialSource = 'none';
   let built: { readonly source: CredentialSource; readonly client: Anthropic } | null = null;
-
-  const savedKey = (): string | null => {
-    const stored = kv.get(SAVED_KEY);
-    if (stored === null) return null;
-    try {
-      return keyring.decrypt(Buffer.from(stored, 'base64'));
-    } catch (error) {
-      log.warn(`[orca] the saved API key could not be decrypted (${error instanceof Error ? error.name : 'unknown error'}); remove it and save it again`);
-      return null;
-    }
-  };
+  const secret = savedSecret(kv, keyring, SAVED_KEY, log);
+  const savedKey = secret.read;
 
   async function resolve(): Promise<CredentialSource> {
     if (ENV_VARS.some((name) => env[name]?.trim())) return 'environment';
@@ -96,19 +119,19 @@ export function createCredentials({ kv, keyring, env, hasProfile, makeClient = d
       }
       return built.client;
     },
-    keySaved: () => kv.get(SAVED_KEY) !== null,
+    keySaved: secret.saved,
     keyringUsable: () => keyring.usable(),
     saveKey(raw) {
       const key = typeof raw === 'string' ? raw.trim() : '';
       if (!API_KEY.test(key)) return { ok: false, error: 'bad-key' };
-      if (!keyring.usable()) return { ok: false, error: 'no-keyring' };
-      kv.set(SAVED_KEY, keyring.encrypt(key).toString('base64'));
+      const saved = secret.save(key);
+      if (!saved.ok) return saved;
       built = null;
       log.info('[orca] saved an API key, encrypted with the OS keyring');
       return { ok: true };
     },
     removeKey() {
-      kv.remove(SAVED_KEY);
+      secret.remove();
       built = null;
       log.info('[orca] removed the saved API key');
     },

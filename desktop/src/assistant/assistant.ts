@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   CHAT_MODELS,
+  CHAT_PROVIDERS,
   type ChatPageSendResult,
+  type ChatProvider,
+  type OpenRouterModelsResult,
   RETENTION_DAYS,
   type AssistantStatus,
   type ChatEvent,
@@ -22,16 +25,28 @@ import type { VscodeShare } from '../context/vscodeShare';
 import type { Focus } from '../focus/focus';
 import type { Kv } from '../state/db';
 import { clientStream, createClaudeProvider, DEFAULT_MODEL } from './claude';
-import type { Credentials } from './credentials';
+import type { Credentials, SavedSecret } from './credentials';
 import { createDreamsEditor } from './dreams';
-import { createEngine, type ConversationEngine } from './engine';
+import { createEngine, type ConversationEngine, type NoProvider } from './engine';
 import type { ConversationTable } from './history';
 import type { Names, Prefix, TurnMode } from './prompt';
+import { createOpenRouterProvider, listFreeModels, type Fetch } from './openrouter';
 import type { Provider } from './provider';
 import type { ToolDeps } from './tools';
 import { createWardrobeEditor } from './wardrobe';
 
-const KEYS = { model: 'shell.assistant.model', retention: 'shell.assistant.retention-days' } as const;
+const KEYS = {
+  model: 'shell.assistant.model',
+  retention: 'shell.assistant.retention-days',
+  provider: 'shell.assistant.provider',
+  openRouterModel: 'shell.assistant.openrouter.model',
+} as const;
+
+/** The OpenRouter key, encrypted by the keyring. A `shell.*` key: pages can never read it. */
+export const OPENROUTER_KEY = 'shell.assistant.openrouter.key';
+
+/** Anything printable with no spaces, and not an Anthropic key pasted in the wrong place. Its exact shape is OpenRouter's to change. */
+const OPENROUTER_KEY_SHAPE = /^(?!sk-ant-)[\x21-\x7e]{8,512}$/;
 
 export const DEFAULT_RETENTION: RetentionDays = 30;
 
@@ -39,6 +54,7 @@ export const DEFAULT_RETENTION: RetentionDays = 30;
 export const PRUNE_EVERY_MS = 60 * 60 * 1000;
 
 const isChatModel = (v: unknown): v is ChatModel => CHAT_MODELS.includes(v as ChatModel);
+const isChatProvider = (v: unknown): v is ChatProvider => CHAT_PROVIDERS.includes(v as ChatProvider);
 const isRetention = (v: unknown): v is RetentionDays => RETENTION_DAYS.includes(v as RetentionDays);
 
 /** The names from the profile the Me page keeps, read the way the page reads them. */
@@ -60,6 +76,12 @@ export interface AssistantDeps {
   readonly credentials: Credentials;
   /** The e2e and RAM runs answer from a script instead of Claude; nothing leaves the machine. */
   readonly scripted: Provider | null;
+  readonly openRouter: {
+    readonly key: SavedSecret;
+    /** OpenRouter's API, or the e2e's local fake. */
+    readonly baseUrl: string;
+    readonly fetch?: Fetch;
+  };
   readonly reminders: ToolDeps['reminders'];
   readonly openWorld: ToolDeps['openWorld'];
   readonly context: Context;
@@ -98,39 +120,60 @@ export interface Assistant {
   removeKey(): Promise<AssistantStatus>;
   setRetention(raw: unknown): Promise<AssistantStatus>;
   setModel(raw: unknown): Promise<SetModelResult>;
+  setProvider(raw: unknown): Promise<AssistantStatus>;
+  saveOpenRouterKey(raw: unknown): Promise<SaveKeyResult>;
+  removeOpenRouterKey(): Promise<AssistantStatus>;
+  openRouterModels(): Promise<OpenRouterModelsResult>;
+  setOpenRouterModel(raw: unknown): Promise<SetModelResult>;
 }
 
 export function createAssistant(deps: AssistantDeps): Assistant {
   const { kv, credentials, clock = Date.now } = deps;
+  const openRouterKey = deps.openRouter.key;
 
   const model = (): ChatModel => {
     const stored = kv.get(KEYS.model);
     return isChatModel(stored) ? stored : DEFAULT_MODEL;
   };
+  const chosen = (): ChatProvider => (kv.get(KEYS.provider) === 'openrouter' ? 'openrouter' : 'claude');
+  const openRouterModel = (): string | null => kv.get(KEYS.openRouterModel);
+  /** The model a new conversation is bound to. A different provider is a different model, so a switch starts a new chat. */
+  const binding = (): string => (chosen() === 'openrouter' ? `openrouter:${openRouterModel() ?? ''}` : model());
+  /** The free models in the list main last fetched: the only ones a page may pick. */
+  let offered: ReadonlySet<string> = new Set();
   const retentionDays = (): RetentionDays => {
     const days = Number(kv.get(KEYS.retention));
     return isRetention(days) ? days : DEFAULT_RETENTION;
   };
 
-  let providers: { readonly client: unknown; readonly model: string; readonly provider: Provider } | null = null;
-  const provider = (): Provider | null => {
+  let providers: { readonly access: unknown; readonly model: string; readonly provider: Provider } | null = null;
+  const cached = (access: unknown, id: string, make: () => Provider): Provider => {
+    if (providers && providers.access === access && providers.model === id) return providers.provider;
+    providers = { access, model: id, provider: make() };
+    return providers.provider;
+  };
+  const provider = (): Provider | NoProvider => {
     if (deps.scripted) return deps.scripted;
+    if (chosen() === 'openrouter') {
+      const key = openRouterKey.read();
+      if (key === null) return 'no-credentials';
+      const id = openRouterModel();
+      if (id === null) return 'no-model';
+      return cached(key, binding(), () => createOpenRouterProvider({ model: id, key, baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch }));
+    }
     const client = credentials.client();
     if (!client) {
       // Credentials may have appeared since (a key in the environment of a restarted session, `ant auth login`): look again for next time.
       void credentials.refresh();
-      return null;
+      return 'no-credentials';
     }
-    if (providers?.client !== client || providers.model !== model()) {
-      providers = { client, model: model(), provider: createClaudeProvider({ model: model(), stream: clientStream(client) }) };
-    }
-    return providers.provider;
+    return cached(client, model(), () => createClaudeProvider({ model: model(), stream: clientStream(client) }));
   };
 
   const engine = createEngine({
     table: deps.conversations,
     prefix: deps.prefix,
-    model,
+    model: binding,
     provider,
     names: () => profileNames(kv.get(PROFILE_KEY)),
     tools: {
@@ -166,12 +209,21 @@ export function createAssistant(deps: AssistantDeps): Assistant {
   });
 
   const status = (): AssistantStatus => ({
+    provider: chosen(),
     credentials: deps.scripted ? 'scripted' : credentials.source(),
     keySaved: credentials.keySaved(),
     keyring: credentials.keyringUsable(),
     retentionDays: retentionDays(),
     model: model(),
+    openRouter: { keySaved: openRouterKey.saved(), model: openRouterModel() },
   });
+
+  /** Runs a settings change; if it changed the model new conversations are bound to, the chat shown starts over. */
+  const rebinding = (change: () => void) => {
+    const before = binding();
+    change();
+    if (binding() !== before) engine.refresh();
+  };
 
   const fresh = async () => {
     await credentials.refresh();
@@ -234,11 +286,34 @@ export function createAssistant(deps: AssistantDeps): Assistant {
     },
     async setModel(raw) {
       if (!isChatModel(raw)) return { ok: false, error: 'bad-model' };
-      const changed = raw !== model();
-      if (raw === DEFAULT_MODEL) kv.remove(KEYS.model);
-      else kv.set(KEYS.model, raw);
-      // A conversation keeps its model, so the chat shown starts over.
-      if (changed) engine.refresh();
+      rebinding(() => (raw === DEFAULT_MODEL ? kv.remove(KEYS.model) : kv.set(KEYS.model, raw)));
+      return { ok: true, status: await fresh() };
+    },
+    async setProvider(raw) {
+      if (isChatProvider(raw)) rebinding(() => (raw === 'claude' ? kv.remove(KEYS.provider) : kv.set(KEYS.provider, raw)));
+      return fresh();
+    },
+    async saveOpenRouterKey(raw) {
+      const key = typeof raw === 'string' ? raw.trim() : '';
+      if (!OPENROUTER_KEY_SHAPE.test(key)) return { ok: false, error: 'bad-key' };
+      const saved = openRouterKey.save(key);
+      if (!saved.ok) return saved;
+      console.info('[orca] saved an OpenRouter key, encrypted with the OS keyring');
+      return { ok: true, status: await fresh() };
+    },
+    async removeOpenRouterKey() {
+      openRouterKey.remove();
+      console.info('[orca] removed the saved OpenRouter key');
+      return fresh();
+    },
+    async openRouterModels() {
+      const listed = await listFreeModels({ baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch });
+      if (listed.ok) offered = new Set(listed.models.map((m) => m.id));
+      return listed;
+    },
+    async setOpenRouterModel(raw) {
+      if (typeof raw !== 'string' || !offered.has(raw)) return { ok: false, error: 'bad-model' };
+      rebinding(() => kv.set(KEYS.openRouterModel, raw));
       return { ok: true, status: await fresh() };
     },
   };

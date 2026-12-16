@@ -173,7 +173,7 @@ test('level 2: refuses while off, shows a share in the companion, sends it only 
   await expect(waiting).toBeVisible();
   await expect(waiting.getByText('From VS Code: 3 lines of TypeScript')).toBeVisible();
   await expect(waiting.getByText(/const answer = 42;/)).toBeVisible();
-  await expect(waiting.getByText(/Nothing goes to Claude until you press Send/)).toBeVisible();
+  await expect(waiting.getByText(/Nothing is sent until you press Send/)).toBeVisible();
   await expect(events(panel).first()).toHaveText(/Shared from VS Code: 3 lines$/);
   // Handed over, not sent: no conversation exists, and the log holds a count and no text.
   expect(query(profile.database, 'SELECT id FROM messages')).toEqual([]);

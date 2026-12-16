@@ -18,7 +18,7 @@ export interface DesktopCapabilities {
   readonly chat: ChatLink;
   readonly assistant: AssistantLink;
   readonly companion: CompanionLink;
-  /** Talking to her out loud. Speech is processed on this computer; only text goes to Claude. */
+  /** Talking to her out loud. Speech is processed on this computer; only text goes to Claude, or to OpenRouter if chosen. */
   readonly voice: VoiceLink;
   readonly context: ContextLink;
   /** Focus sessions you start. The session and the check-in settings are shared keys; this only changes them. */

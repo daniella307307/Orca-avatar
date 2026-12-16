@@ -135,6 +135,8 @@ export interface ChatSnapshot extends ChatView {
 /** Why a turn ended without a normal reply. The page words each one, in character and plainly. */
 export type ChatProblem =
   | 'no-credentials'
+  /** OpenRouter is chosen but no model is picked yet. */
+  | 'no-model'
   | 'auth'
   | 'offline'
   | 'rate-limit'
@@ -201,15 +203,36 @@ export type ChatModel = (typeof CHAT_MODELS)[number];
 export const RETENTION_DAYS = [1, 7, 30, 90, 365] as const;
 export type RetentionDays = (typeof RETENTION_DAYS)[number];
 
-/** Chat settings as pages see them. The key itself never leaves main: only whether one is saved. */
+/** Who answers her chat. Claude is the default; OpenRouter is the person's choice, for its free models. */
+export const CHAT_PROVIDERS = ['claude', 'openrouter'] as const;
+export type ChatProvider = (typeof CHAT_PROVIDERS)[number];
+
+/** A model on OpenRouter's free list that takes tools. */
+export interface OpenRouterModel {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface OpenRouterStatus {
+  readonly keySaved: boolean;
+  /** The model the person picked, or null until they pick one. It is kept after it leaves OpenRouter's list. */
+  readonly model: string | null;
+}
+
+/** Chat settings as pages see them. No key ever leaves main: only whether one is saved. */
 export interface AssistantStatus {
+  readonly provider: ChatProvider;
   readonly credentials: CredentialSource;
   readonly keySaved: boolean;
   /** False when the OS has no keyring for Electron's safeStorage, so main refuses to save a key. */
   readonly keyring: boolean;
   readonly retentionDays: RetentionDays;
+  /** The Claude model, kept while OpenRouter is chosen. */
   readonly model: ChatModel;
+  readonly openRouter: OpenRouterStatus;
 }
+
+export type OpenRouterModelsResult = { readonly ok: true; readonly models: readonly OpenRouterModel[] } | { readonly ok: false; readonly problem: 'offline' | 'unavailable' | 'failed' };
 
 export type SaveKeyError = 'no-keyring' | 'bad-key';
 export type SaveKeyResult = { readonly ok: true; readonly status: AssistantStatus } | { readonly ok: false; readonly error: SaveKeyError };
@@ -376,6 +399,11 @@ export const IPC = {
   assistantRemoveKey: 'orca:assistant-remove-key',
   assistantSetRetention: 'orca:assistant-set-retention',
   assistantSetModel: 'orca:assistant-set-model',
+  assistantSetProvider: 'orca:assistant-set-provider',
+  assistantSaveOpenRouterKey: 'orca:assistant-save-openrouter-key',
+  assistantRemoveOpenRouterKey: 'orca:assistant-remove-openrouter-key',
+  assistantOpenRouterModels: 'orca:assistant-openrouter-models',
+  assistantSetOpenRouterModel: 'orca:assistant-set-openrouter-model',
   companionExpand: 'orca:companion-expand',
   companionOpenWorld: 'orca:companion-open-world',
   voiceStatus: 'orca:voice-status',
@@ -443,6 +471,11 @@ export interface IpcInvokes {
   readonly [IPC.assistantRemoveKey]: { readonly args: readonly []; readonly result: AssistantStatus };
   readonly [IPC.assistantSetRetention]: { readonly args: readonly [RetentionDays]; readonly result: AssistantStatus };
   readonly [IPC.assistantSetModel]: { readonly args: readonly [ChatModel]; readonly result: SetModelResult };
+  readonly [IPC.assistantSetProvider]: { readonly args: readonly [ChatProvider]; readonly result: AssistantStatus };
+  readonly [IPC.assistantSaveOpenRouterKey]: { readonly args: readonly [string]; readonly result: SaveKeyResult };
+  readonly [IPC.assistantRemoveOpenRouterKey]: { readonly args: readonly []; readonly result: AssistantStatus };
+  readonly [IPC.assistantOpenRouterModels]: { readonly args: readonly []; readonly result: OpenRouterModelsResult };
+  readonly [IPC.assistantSetOpenRouterModel]: { readonly args: readonly [string]; readonly result: SetModelResult };
   readonly [IPC.companionExpand]: { readonly args: readonly [boolean]; readonly result: void };
   readonly [IPC.companionOpenWorld]: { readonly args: readonly [WorldRoute]; readonly result: void };
   readonly [IPC.voiceStatus]: { readonly args: readonly []; readonly result: VoiceStatus };
@@ -586,6 +619,14 @@ export interface AssistantLink {
   removeKey(): Promise<AssistantStatus>;
   setRetention(days: RetentionDays): Promise<AssistantStatus>;
   setModel(model: ChatModel): Promise<SetModelResult>;
+  /** Switches who answers. A switch starts a new chat. */
+  setProvider(provider: ChatProvider): Promise<AssistantStatus>;
+  saveOpenRouterKey(key: string): Promise<SaveKeyResult>;
+  removeOpenRouterKey(): Promise<AssistantStatus>;
+  /** Asks OpenRouter for its free models that take tools. Main asks only when this is called. */
+  openRouterModels(): Promise<OpenRouterModelsResult>;
+  /** Picks a model from the list main last fetched; any other id is refused, so only a free model can be picked. */
+  setOpenRouterModel(id: string): Promise<SetModelResult>;
 }
 
 /** The companion window's own controls. */

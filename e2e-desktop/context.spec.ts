@@ -147,8 +147,8 @@ test('pausing context records nothing and leaves the mode out of her note, and t
   await expect(panel.getByRole('list', { name: 'Context events' }).getByRole('listitem')).toHaveCount(1);
 
   await panel.getByRole('group', { name: 'Pause context' }).getByRole('button', { name: 'Pause for 1 hour' }).click();
-  await expect(panel.getByText(/Context paused until \d/)).toBeVisible();
-  await expect.poll(async () => (await trayLabels(shell!.app)).some((l) => /^Context paused until \d/.test(l))).toBe(true);
+  await expect(panel.getByText(/Context paused until (?:[A-Z][a-z]{2} )?\d/)).toBeVisible();
+  await expect.poll(async () => (await trayLabels(shell!.app)).some((l) => /^Context paused until (?:[A-Z][a-z]{2} )?\d/.test(l))).toBe(true);
   expect(await trayLabels(shell.app)).toContain('Resume context');
 
   await clickTray(shell.app, 'Studying');
@@ -336,9 +336,9 @@ test('the privacy panel says what is collected, and its screenshot reads well', 
   await expect(page.getByText('ORCA never reads:')).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Tell her the kind of app I am in' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Let VS Code send me text' })).not.toBeChecked();
-  await page.getByRole('link', { name: 'Memory', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Memory', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Her memories' })).toBeVisible();
-  await page.getByRole('link', { name: 'Privacy', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Privacy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Level 0: Modes' })).toBeVisible();
   await page.setViewportSize({ width: 1100, height: 1500 });
   await page.screenshot({ path: shotPath('privacy-panel.png'), fullPage: true });

@@ -232,7 +232,7 @@ test('without Claude access she says how to set it up, and a key is refused with
   await world.goto('app://orca/muse', { waitUntil: 'domcontentloaded' });
   await world.getByRole('tab', { name: 'Chat' }).click();
   await sendPaddedAndGetBackTrimmed(world, 'Hi from the world');
-  await expect(page.getByText('I’d love to chat, but I can’t reach Claude yet.')).toBeVisible();
+  await expect(page.getByText('I’d love to chat, but I’m not connected yet.')).toBeVisible();
   await expect(page.getByText(/Chat needs Claude access/)).toBeVisible();
   await expect(input(page)).toHaveValue('');
 

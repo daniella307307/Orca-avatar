@@ -102,6 +102,16 @@ describe('the privacy panel', () => {
     for (const word of ['window titles', 'clipboard', 'screenshots']) expect(never).toContain(word);
   });
 
+  it('says that with OpenRouter chosen the same content goes to OpenRouter and the model’s company, under their policies and limits', async () => {
+    await mount();
+    expect(screen.getByText(/Goes to Claude, or to OpenRouter if you chose it, when you send her a message/)).toBeTruthy();
+    const which = screen.getByText('Claude or OpenRouter:').closest('li')!.textContent!;
+    expect(which).toMatch(/Anthropic’s Claude answers by default/);
+    expect(which).toMatch(/all of the above goes instead to OpenRouter and to the company that runs the free model you picked/);
+    expect(which).toMatch(/depends on that company and on your OpenRouter privacy settings \(openrouter\.ai\/settings\/privacy\)/);
+    expect(which).toMatch(/daily limits/);
+  });
+
   it('offers modes on by default', async () => {
     const { link } = await mount();
     const modes = screen.getByRole('switch', { name: 'Modes are on' }) as HTMLInputElement;
@@ -159,7 +169,7 @@ describe('the privacy panel', () => {
       const card = level2().closest('div')!.textContent!;
       expect(card).toMatch(/up to 20,000 characters.*nothing else: no file name, path, folder/);
       expect(card).toMatch(/private socket that only your user/);
-      expect(card).toMatch(/Nothing goes to Claude until you press Send/);
+      expect(card).toMatch(/Nothing is sent until you press Send/);
       expect(card).toContain('extensions/vscode');
       expect(screen.queryByText(/Listening for VS Code/)).toBeNull();
       fireEvent.click(level2());

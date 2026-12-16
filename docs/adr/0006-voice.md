@@ -2,6 +2,8 @@
 
 Status: accepted. Built and tested on a scripted speech engine. The real models are not downloaded yet, pending approval.
 
+Amended by [ADR 0013](0013-openrouter-provider.md): the person may choose OpenRouter's free models instead of Claude. Wherever this record says something goes to Claude, it then goes to OpenRouter and to the company that runs the chosen model, which may log it or train on it as that company and the person's OpenRouter privacy settings allow.
+
 ## Context
 
 Phase 5b adds voice to the companion. You press her microphone button and talk. Your speech becomes text on this computer, the text goes to Claude as a chat message (ADR 0005), marked as said aloud (see Spoken turns), and she speaks the reply in a voice made on this computer. The plan (section 2.8) fixes the rule: all speech processing is local, and only text goes to the model. Phase 5 adds a second one: models are downloaded only after you approve them, with their size shown.

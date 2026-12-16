@@ -36,11 +36,11 @@ export const MICROPHONE_OPEN: Readonly<Record<OpenFor, { readonly short: string;
   },
   woken: {
     short: 'Listening because you said “Hey Orca”',
-    long: 'The wake word heard “Hey Orca”, so she is listening as if you had pressed her button. What you say is turned into text on this computer and sent to Claude. Cancel, or pause the wake word, to stop and send nothing.',
+    long: 'The wake word heard “Hey Orca”, so she is listening as if you had pressed her button. What you say is turned into text on this computer and sent to Claude, or OpenRouter if you chose it. Cancel, or pause the wake word, to stop and send nothing.',
   },
   interrupted: {
     short: 'Listening because you spoke over her',
-    long: 'You spoke while she was talking, so she stopped and is listening, starting with the words that interrupted her. What you say is turned into text on this computer and sent to Claude. Cancel to stop and send nothing.',
+    long: 'You spoke while she was talking, so she stopped and is listening, starting with the words that interrupted her. What you say is turned into text on this computer and sent to Claude, or OpenRouter if you chose it. Cancel to stop and send nothing.',
   },
 };
 

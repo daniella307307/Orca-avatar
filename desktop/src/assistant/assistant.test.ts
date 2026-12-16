@@ -9,9 +9,10 @@ import type { ChatEvent } from '../../../src/platform/contract';
 import type { Share } from '../../../src/context/share';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
-import { createAssistant, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
+import { createAssistant, OPENROUTER_KEY, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
 import { BUILTIN_ITEMS } from '../../../src/wardrobe/builtins';
-import { createCredentials, type Keyring } from './credentials';
+import { createCredentials, savedSecret, type Keyring } from './credentials';
+import { data, DONE, fakeFetch, finishChunk, sseResponse, textChunk, type SentRequest } from './openrouterFake';
 import { frozenPrefix, PERSONA } from './prompt';
 import { ProviderError } from './provider';
 import { createScriptedProvider, demoScript } from './scripted';
@@ -26,8 +27,22 @@ const fakeKeyring = (): Keyring => ({
   decrypt: (cipher) => [...cipher.toString().slice(4)].reverse().join(''),
 });
 
+/** A made-up OpenRouter key. Never a real credential. */
+const OR_KEY = 'sk-or-v1-test-0000-not-a-real-key-ABCDEFGH';
+
+/** The fake OpenRouter: free models, and a reply that calls `try_item` and then answers from its result. */
+const MODELS = { data: [{ id: 'vendor/model:free', name: 'Model (free)', pricing: { prompt: '0', completion: '0' } }, { id: 'vendor/paid', name: 'Paid', pricing: { prompt: '1', completion: '1' } }] };
+const openRouterAnswer = (request: SentRequest) => {
+  if (request.url.endsWith('/models?supported_parameters=tools')) return Response.json(MODELS);
+  const messages = (request.body as { messages: { role: string }[] }).messages;
+  if (messages.at(-1)!.role === 'tool') return sseResponse([textChunk('Wearing it.'), finishChunk('stop'), DONE]);
+  return sseResponse([textChunk('Okay.'), data({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'try_item', arguments: '{"item":"Mini handbag"}' } }] } }] }), finishChunk('tool_calls'), DONE]);
+};
+
 let db: Database;
 let reminders: Reminders;
+let openRouter: ReturnType<typeof fakeFetch>;
+let updates: string[];
 let events: ChatEvent[];
 let clientsMade: (string | undefined)[];
 let assistant: Assistant;
@@ -77,6 +92,7 @@ const deps = (): AssistantDeps => ({
     },
   }),
   scripted: null,
+  openRouter: { key: savedSecret(db.kv, fakeKeyring(), OPENROUTER_KEY), baseUrl: 'http://127.0.0.1:1/api/v1', fetch: openRouter.send },
   reminders,
   openWorld: () => {},
   focus: createFocus({ kv: db.kv, publish: () => undefined }),
@@ -85,7 +101,7 @@ const deps = (): AssistantDeps => ({
   share: waiting,
   memory: createMemory({ table: db.memories, paused: () => false, guessMood: () => true, changed: () => {}, withdrawn: () => {} }),
   wardrobeItems: BUILTIN_ITEMS,
-  update: () => {},
+  update: (key) => void updates.push(key),
   celebrate: () => {},
   emit: (event) => events.push(event),
 });
@@ -96,6 +112,8 @@ beforeEach(() => {
   clientsMade = [];
   held = null;
   shareCalls = [];
+  updates = [];
+  openRouter = fakeFetch(openRouterAnswer);
   reminders = createReminders({ table: db.reminders, fire: () => {}, changed: () => {} });
   assistant = createAssistant(deps());
 });
@@ -133,7 +151,92 @@ describe('the key stays in main', () => {
   });
 
   it('reports only whether a key is saved and where access comes from', async () => {
-    expect(await assistant.status()).toEqual({ credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' });
+    expect(await assistant.status()).toEqual({ provider: 'claude', credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5', openRouter: { keySaved: false, model: null } });
+  });
+});
+
+describe('chatting through OpenRouter', () => {
+  const mode = { spoken: false, from: 'companion' } as const;
+
+  async function setUp() {
+    await assistant.setProvider('openrouter');
+    await assistant.saveOpenRouterKey(OR_KEY);
+    await assistant.openRouterModels();
+    return assistant.setOpenRouterModel('vendor/model:free');
+  }
+
+  it('runs her tools, and the key appears in no answer, event, log line or stored row, only in the request to OpenRouter', async () => {
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const answers: unknown[] = [await assistant.status(), await assistant.setProvider('openrouter'), await assistant.saveOpenRouterKey(OR_KEY), await assistant.openRouterModels()];
+    answers.push(await assistant.setOpenRouterModel('vendor/model:free'));
+    answers.push(assistant.send('Try on Mini handbag', mode));
+    await assistant.engine.idle();
+    answers.push(assistant.engine.view(), await assistant.status());
+
+    const chats = openRouter.requests.filter((r) => r.url.endsWith('/chat/completions'));
+    expect(chats).toHaveLength(2);
+    expect(chats.every((r) => r.headers['authorization'] === `Bearer ${OR_KEY}`)).toBe(true);
+    expect(openRouter.requests[0]!.headers).not.toHaveProperty('authorization');
+    expect(chats[1]!.body).toMatchObject({ model: 'vendor/model:free', messages: expect.arrayContaining([{ role: 'tool', tool_call_id: 'call_1', content: expect.stringContaining('"ok":true') }]) });
+    expect(updates).toContain('orca.closet.v1');
+    expect(assistant.engine.view().entries.map((e) => e.text)).toEqual(['Try on Mini handbag', 'Okay.', 'Put on Mini handbag', 'Wearing it.']);
+
+    const rows = JSON.stringify(db.kv.entries());
+    const everything = JSON.stringify([answers, events, rows, db.conversations.messages(db.conversations.latest()!.id), logged.map((spy) => spy.mock.calls.map((call) => call.map(String)))]);
+    expect(db.kv.get(OPENROUTER_KEY)).not.toBeNull();
+    expect(everything).not.toContain(OR_KEY);
+    expect(everything).not.toContain(OR_KEY.slice(-12));
+  });
+
+  it('says how to set it up: a key first, then a model, and sends nothing until both are there', async () => {
+    await assistant.setProvider('openrouter');
+    assistant.send('Hi', mode);
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'no-credentials', returned: { text: 'Hi' } });
+    await assistant.saveOpenRouterKey(OR_KEY);
+    assistant.send('Hi', mode);
+    expect(events.at(-1)).toMatchObject({ type: 'settled', problem: 'no-model', returned: { text: 'Hi' } });
+    expect(openRouter.requests).toEqual([]);
+  });
+
+  it('lets a page pick only a free model from the list main last fetched, and keeps it after it leaves the list', async () => {
+    await assistant.setProvider('openrouter');
+    expect(await assistant.setOpenRouterModel('vendor/model:free')).toEqual({ ok: false, error: 'bad-model' });
+    await assistant.openRouterModels();
+    expect(await assistant.setOpenRouterModel('vendor/paid')).toEqual({ ok: false, error: 'bad-model' });
+    expect(await assistant.setOpenRouterModel(42)).toEqual({ ok: false, error: 'bad-model' });
+    expect(await assistant.setOpenRouterModel('vendor/model:free')).toMatchObject({ ok: true, status: { openRouter: { model: 'vendor/model:free' } } });
+    openRouter = fakeFetch(() => Response.json({ data: [] }));
+    assistant.stop();
+    assistant = createAssistant(deps());
+    expect(await assistant.openRouterModels()).toEqual({ ok: true, models: [] });
+    expect((await assistant.status()).openRouter.model).toBe('vendor/model:free');
+  });
+
+  it('starts the chat shown over on a switch either way, and keeps the Claude model for the way back', async () => {
+    await assistant.setModel('claude-sonnet-5-5');
+    events = [];
+    expect(await setUp()).toMatchObject({ ok: true, status: { provider: 'openrouter', model: 'claude-sonnet-5-5' } });
+    expect(events.filter((e) => e.type === 'reset')).toHaveLength(2);
+    assistant.send('Try on Mini handbag', mode);
+    await assistant.engine.idle();
+    expect(assistant.engine.view().entries).toHaveLength(4);
+    expect(db.conversations.latest()!.model).toBe('openrouter:vendor/model:free');
+    expect(await assistant.setProvider('claude')).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-5' });
+    expect(events.at(-1)).toMatchObject({ type: 'reset', view: { entries: [] } });
+    expect(await assistant.setProvider('openrouter')).toMatchObject({ provider: 'openrouter' });
+    expect(assistant.engine.view().entries).toHaveLength(4);
+    events = [];
+    expect(await assistant.setProvider('nobody')).toMatchObject({ provider: 'openrouter' });
+    expect(events).toEqual([]);
+  });
+
+  it('refuses a key that is not one, an Anthropic key included, and stores none without a keyring', async () => {
+    for (const bad of ['', 'short', 'has a space in it', KEY, 42]) expect(await assistant.saveOpenRouterKey(bad)).toEqual({ ok: false, error: 'bad-key' });
+    assistant.stop();
+    assistant = createAssistant({ ...deps(), openRouter: { key: savedSecret(db.kv, { ...fakeKeyring(), usable: () => false }, OPENROUTER_KEY), baseUrl: 'http://127.0.0.1:1/api/v1', fetch: openRouter.send } });
+    expect(await assistant.saveOpenRouterKey(OR_KEY)).toEqual({ ok: false, error: 'no-keyring' });
+    expect(db.kv.get(OPENROUTER_KEY)).toBeNull();
+    expect((await assistant.removeOpenRouterKey()).openRouter.keySaved).toBe(false);
   });
 });
 

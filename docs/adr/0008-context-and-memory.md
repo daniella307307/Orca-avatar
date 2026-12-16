@@ -2,6 +2,8 @@
 
 Status: accepted. Built and tested on the scripted assistant; no real Claude call has been made.
 
+Amended by [ADR 0013](0013-openrouter-provider.md): the person may choose OpenRouter's free models instead of Claude. Wherever this record says something goes to Claude, it then goes to OpenRouter and to the company that runs the chosen model, which may log it or train on it as that company and the person's OpenRouter privacy settings allow.
+
 ## Context
 
 Phase 7a and 7b give the twin the context you choose to give her (a mode), a memory she keeps only through a tool you can watch, and a place to see and control all of it. The rules come from the plan (1.3, 3.3, decision 4) and from the privacy requirements: opt-in, explained, pausable and disableable, no keystrokes, passwords or private content, no screenshots, nothing inspected without permission. 7c to 7e (check-ins, a GNOME extension, a VS Code extension) come later and must find seams here, not rework.

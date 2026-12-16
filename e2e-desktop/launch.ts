@@ -50,9 +50,12 @@ export interface LaunchOptions {
   readonly env?: Readonly<Record<string, string>>;
 }
 
-/** This shell's environment, minus anything that could reach Anthropic: no test ever sends a message to Claude. */
+/** Test switches a run sets only on purpose, through `env`. */
+const OPT_IN = new Set(['ORCA_E2E_ASSISTANT', 'ORCA_E2E_KEYRING', 'ORCA_E2E_OPENROUTER_URL']);
+
+/** This shell's environment, minus anything that could reach Anthropic or OpenRouter: no test ever sends a message to either. */
 const definedEnv = (): Record<string, string> =>
-  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith('ANTHROPIC_') && e[0] !== 'ORCA_E2E_ASSISTANT'));
+  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith('ANTHROPIC_') && !e[0].startsWith('OPENROUTER_') && !OPT_IN.has(e[0])));
 
 /** Starts the shell with a throwaway profile, config home and data home, with its windows kept hidden. */
 export async function launchShell({ args = [], profile: given, showWindows = false, env: extra = {} }: LaunchOptions = {}): Promise<Launched> {

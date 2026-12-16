@@ -1,4 +1,4 @@
-import { PROBLEM_LINES } from '../../../src/companion/chat/model';
+import { PROBLEM_SAID } from '../../../src/companion/chat/model';
 import { VOICE_RATE, type ChatProblem, type ChatSendError, type ListenCause, type MicrophoneUse, type OrcaWindow, type VoicePhase, type VoiceProblem, type WakeFailure } from '../../../src/platform/contract';
 import { advance, FRESH, nextRound, type Cursor } from './sentences';
 import { cleanTranscript } from './transcript';
@@ -238,7 +238,7 @@ const speaking = (m: Machine, e: Event): Step | undefined => {
     case 'chat-settled': {
       if (e.problem === 'stopped') return ready(m, null, silence(m));
       const rest = e.problem === null || e.problem === 'cut-short' ? advance(reply.text, reply.cursor, { final: true }) : { sentences: [], cursor: reply.cursor };
-      const line = e.problem !== null && !rest.cursor.started && reply.unplayed.length === 0 ? PROBLEM_LINES[e.problem].said : null;
+      const line = e.problem !== null && !rest.cursor.started && reply.unplayed.length === 0 ? PROBLEM_SAID[e.problem] : null;
       return finished(speak(m, line ? [line] : rest.sentences, { ...reply, turn: 'settled', text: '', cursor: rest.cursor }));
     }
     case 'chat-reset':

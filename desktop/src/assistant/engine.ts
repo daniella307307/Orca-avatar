@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { advanceTurn } from '../../../src/companion/chat/model';
 import { describeShare, shareMessage, type Share } from '../../../src/context/share';
-import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView, type ReturnedMessage } from '../../../src/platform/contract';
+import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatProblem, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView, type ReturnedMessage } from '../../../src/platform/contract';
 import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
 import { contextNote, type Names, type NoteSource, type Prefix, type TurnMode } from './prompt';
 import { ProviderError, replyText, type Provider } from './provider';
@@ -29,8 +29,8 @@ export interface EngineDeps {
   readonly prefix: Prefix;
   /** The model a new conversation uses. A conversation keeps the model it started on. */
   readonly model: () => string;
-  /** Where replies come from, asked at every turn so a key saved meanwhile counts; null without credentials. */
-  readonly provider: () => Provider | null;
+  /** Where replies come from, asked at every turn so a key saved meanwhile counts; otherwise why there is none. */
+  readonly provider: () => Provider | NoProvider;
   readonly names: () => Names;
   readonly notes: () => NoteSource;
   readonly tools: ToolDeps;
@@ -62,6 +62,9 @@ export interface ConversationEngine {
   /** Resolves when no turn is running. */
   idle(): Promise<void>;
 }
+
+/** Why no turn can start: no access to the chosen provider, or no model picked for it. */
+export type NoProvider = Extract<ChatProblem, 'no-credentials' | 'no-model'>;
 
 type Param = Anthropic.Beta.BetaMessageParam;
 
@@ -262,9 +265,9 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
       if (!text && !share) return { ok: false, error: 'empty' };
       const returned: ReturnedMessage = { text, to: mode.from };
       const provider = deps.provider();
-      if (!provider) {
+      if (typeof provider === 'string') {
         onReturned?.();
-        publish({ type: 'settled', view: readable(), problem: 'no-credentials', returned });
+        publish({ type: 'settled', view: readable(), problem: provider, returned });
         return { ok: true };
       }
       const controller = new AbortController();

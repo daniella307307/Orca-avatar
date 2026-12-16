@@ -13,7 +13,7 @@ describe('platform detection', () => {
 
   it('is the desktop platform when the preload bridge exists, and forwards to it', async () => {
     const info: AppInfo = { name: 'ORCA', version: '1.2.3', electron: '45.0.0', packaged: true };
-    const status: AssistantStatus = { credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5' };
+    const status: AssistantStatus = { provider: 'claude', credentials: 'none', keySaved: false, keyring: true, retentionDays: 30, model: 'claude-opus-5-5', openRouter: { keySaved: false, model: null } };
     const voice: VoiceStatus = { enabled: false, phase: 'off', problem: null, models: [], rate: 1, saying: false, microphone: 'none', startedBy: null, interrupt: false, wake: { on: false, paused: false, contextPaused: false, failed: null, model: null }, unsaved: { interrupt: false, wake: false, wakePaused: false }, input: { chosen: null, devices: [] } };
     const bridge: OrcaBridge = {
       appInfo: async () => info,
@@ -42,6 +42,11 @@ describe('platform detection', () => {
         removeKey: async () => status,
         setRetention: async () => status,
         setModel: async () => ({ ok: false, error: 'bad-model' }),
+        setProvider: async () => status,
+        saveOpenRouterKey: async () => ({ ok: false, error: 'no-keyring' }),
+        removeOpenRouterKey: async () => status,
+        openRouterModels: async () => ({ ok: false, problem: 'offline' }),
+        setOpenRouterModel: async () => ({ ok: false, error: 'bad-model' }),
       },
       companion: { setExpanded: async () => undefined, openWorld: async () => undefined },
       voice: {

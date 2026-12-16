@@ -67,7 +67,7 @@ function boot(script: Script | null, table: ConversationTable = db.conversations
     table,
     prefix,
     model: () => model,
-    provider: () => provider,
+    provider: () => provider ?? 'no-credentials',
     names: () => ({ twin: 'Muse', person: 'Ada' }),
     notes: () => ({ mode: modeNote, app: null, guessMood: guessing, memory: memory.note(), focus: focusNote }),
     tools: {

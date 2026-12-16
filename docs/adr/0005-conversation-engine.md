@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Amended by [ADR 0013](0013-openrouter-provider.md): the person may choose OpenRouter's free models instead of Claude. Wherever this record says something goes to Claude, it then goes to OpenRouter and to the company that runs the chosen model, which may log it or train on it as that company and the person's OpenRouter privacy settings allow.
+
 ## Context
 
 Phase 5a gives her a voice in text: a chat in the companion, answered by Claude (Claude Opus 5.5, `claude-opus-5-5`, by default), with a few tools that act on ORCA's own data. Decisions 1 and 2 of the plan fix the shape: conversation text goes to Claude, the loop runs locally in the Electron main process, and history stays in local SQLite. The API credential must never reach a page.

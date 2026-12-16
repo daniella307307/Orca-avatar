@@ -61,6 +61,11 @@ const bridge: OrcaBridge = {
     removeKey: () => invoke(IPC.assistantRemoveKey),
     setRetention: (days) => invoke(IPC.assistantSetRetention, days),
     setModel: (model) => invoke(IPC.assistantSetModel, model),
+    setProvider: (provider) => invoke(IPC.assistantSetProvider, provider),
+    saveOpenRouterKey: (key) => invoke(IPC.assistantSaveOpenRouterKey, key),
+    removeOpenRouterKey: () => invoke(IPC.assistantRemoveOpenRouterKey),
+    openRouterModels: () => invoke(IPC.assistantOpenRouterModels),
+    setOpenRouterModel: (id) => invoke(IPC.assistantSetOpenRouterModel, id),
   },
   companion: {
     setExpanded: (expanded) => invoke(IPC.companionExpand, expanded),

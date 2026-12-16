@@ -235,7 +235,7 @@ describe('her reply', () => {
 
   it('says her in-character line when the turn failed before she said anything, and not for a stop', () => {
     const failed = step(speaking(), { type: 'chat-settled', problem: 'no-credentials' });
-    expect(failed.effects).toEqual([{ type: 'engine-speak', utterance: 0, text: 'I’d love to chat, but I can’t reach Claude yet.', speed: 1 }]);
+    expect(failed.effects).toEqual([{ type: 'engine-speak', utterance: 0, text: 'I’d love to chat, but I’m not connected yet.', speed: 1 }]);
     expect(types(step(speaking(), { type: 'chat-settled', problem: 'stopped' }).effects)).not.toContain('engine-speak');
     const partial = step(speaking(), { type: 'chat-streaming', text: 'Well. ' }, { type: 'chat-settled', problem: 'offline' });
     expect(partial.effects.map((e) => e.type)).toEqual(['engine-speak']);

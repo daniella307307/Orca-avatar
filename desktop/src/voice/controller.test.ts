@@ -412,7 +412,7 @@ describe('her reply', () => {
     });
     listening(r);
     said(r);
-    expect(r.proc().sent.filter((m) => m.type === 'speak')).toEqual([{ type: 'speak', utterance: 0, text: 'I’d love to chat, but I can’t reach Claude yet.', speed: 1 }]);
+    expect(r.proc().sent.filter((m) => m.type === 'speak')).toEqual([{ type: 'speak', utterance: 0, text: 'I’d love to chat, but I’m not connected yet.', speed: 1 }]);
     r.voice.played(0);
     expect(phase(r)).toBe('ready');
   });
