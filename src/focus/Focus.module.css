@@ -1,0 +1,141 @@
+/* The chip beside the mode control: dark glass, as in the chat. */
+.chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muse-text);
+  font: 700 12px/1 var(--font-sans);
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chipButton {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--muse-line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muse-text);
+  font: 700 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.chipButton:hover,
+.chipButton[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.14);
+}
+.running {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--muse-gold);
+  background: rgba(255, 255, 255, 0.08);
+}
+.chipButton:focus-visible {
+  outline: 2px solid var(--muse-gold);
+  outline-offset: 2px;
+}
+
+/* Her line, with its answers. Glass over her; plain card in the world window. */
+.line {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  box-shadow: 0 8px 22px rgba(21, 13, 46, 0.3);
+  font: 600 13px/1.35 var(--font-sans);
+  animation: pop 0.3s var(--ease);
+}
+.glass {
+  background: var(--muse-glass);
+  color: var(--muse-text);
+  border: 1px solid var(--muse-line);
+}
+.page {
+  background: var(--surface);
+  color: var(--text);
+  border: 2px solid var(--card-edge);
+}
+.lineText {
+  margin: 0;
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.answer {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: 700 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.answer:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.page .answer:hover {
+  background: var(--surface-2);
+}
+.answer:focus-visible {
+  outline: 2px solid var(--muse-gold);
+  outline-offset: 2px;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    animation: none;
+  }
+}
+
+.shellLine {
+  margin: 12px var(--gutter) 0;
+  max-width: 760px;
+}
+
+.card {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.select {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 2px solid var(--card-edge);
+  font: inherit;
+  background: var(--surface);
+  color: var(--text);
+}
+.muted {
+  color: var(--text-muted);
+  margin: 0;
+}
+.status {
+  font-weight: 700;
+  margin: 0;
+}

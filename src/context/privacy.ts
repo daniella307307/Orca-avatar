@@ -49,12 +49,15 @@ export const PAUSE_FIELDS: Readonly<Record<PauseScope, 'contextPause' | 'recordi
 
 const MORNING_HOUR = 8;
 
+/** The next day at 08:00, even just after midnight: what "until tomorrow morning" means everywhere in ORCA. */
+export function tomorrowMorning(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, MORNING_HOUR).getTime();
+}
+
 export function pauseEnd(choice: PauseChoice, now: number): Pause['until'] {
   if (choice === 'hour') return now + 3_600_000;
-  if (choice === 'tomorrow') {
-    const d = new Date(now);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, MORNING_HOUR).getTime();
-  }
+  if (choice === 'tomorrow') return tomorrowMorning(now);
   return 'resumed';
 }
 

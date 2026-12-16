@@ -79,3 +79,30 @@ describe('the mode in the context note', () => {
     expect(since(new Date(2026, 11, 4, 9, 0))).toBe('Mode: Coding, since Friday, 4 December 2026, 09:00.');
   });
 });
+
+describe('the focus session in the context note', () => {
+  const now = new Date(2026, 11, 11, 9, 30).getTime();
+  const names = { twin: 'Muse', person: null };
+  const startedAt = new Date(2026, 11, 11, 9, 10).getTime();
+  const line = (focus: { minutes: number | null; left: number | null } | null) =>
+    contextNote(now, names, { spoken: false }, { ...NO_NOTE_CONTEXT, focus: focus && { startedAt, ...focus } }).split('\n').find((l) => l.startsWith('Focus session'));
+
+  it('is one line while a session runs, and none otherwise', () => {
+    expect(line(null)).toBeUndefined();
+    expect(line({ minutes: 50, left: 30 })).toBe('Focus session: started 09:10, 50 minutes, 30 left.');
+  });
+
+  it('says over time as minutes over, and a session with no end as until they stop', () => {
+    expect(line({ minutes: 25, left: -12 })).toBe('Focus session: started 09:10, 25 minutes, 12 over.');
+    expect(line({ minutes: 25, left: 0 })).toBe('Focus session: started 09:10, 25 minutes, time is up.');
+    expect(line({ minutes: null, left: null })).toBe('Focus session: started 09:10, until they stop.');
+  });
+});
+
+describe('the persona', () => {
+  it('is version 5, which adds the focus tools', () => {
+    expect(PERSONA.version).toBe('5');
+    expect(PERSONA.text).toContain('start_focus');
+    expect(PERSONA.text).toContain('end_focus');
+  });
+});

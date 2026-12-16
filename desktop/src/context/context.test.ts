@@ -102,6 +102,19 @@ describe('the context log', () => {
   });
 });
 
+describe('focus in the context log', () => {
+  it('joins the log with its source, and is left out while context is paused', () => {
+    const { context } = setup();
+    context.recordFocus('start', 'tray');
+    context.pause('context', 'hour');
+    context.recordFocus('end', 'tool');
+    expect(context.log()).toEqual([{ at: START, level: 0, kind: 'focus', value: 'start', source: 'tray' }]);
+    context.resume('context');
+    context.recordFocus('end', 'world');
+    expect(context.log().map((e) => e.value)).toEqual(['start', 'end']);
+  });
+});
+
 describe('turning modes off', () => {
   it('clears the mode, refuses a new one from anywhere, and leaves the log alone', () => {
     const { context } = setup();

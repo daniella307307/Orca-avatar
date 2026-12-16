@@ -1,4 +1,4 @@
-import type { ActivityLink, AppInfo, AssistantLink, ChatLink, CompanionLink, ContextLink, MemoryLink, OnceKey, ReminderLink, Said, SharedStorage, ShortcutLink, VoiceLink, WorldRoute } from './contract';
+import type { ActivityLink, AppInfo, AssistantLink, ChatLink, CompanionLink, ContextLink, FocusLink, MemoryLink, OnceKey, ReminderLink, Said, SharedStorage, ShortcutLink, VoiceLink, WorldRoute } from './contract';
 
 /** Capabilities that exist only inside the Electron shell. */
 export interface DesktopCapabilities {
@@ -21,6 +21,8 @@ export interface DesktopCapabilities {
   /** Talking to her out loud. Speech is processed on this computer; only text goes to Claude. */
   readonly voice: VoiceLink;
   readonly context: ContextLink;
+  /** Focus sessions you start. The session and the check-in settings are shared keys; this only changes them. */
+  readonly focus: FocusLink;
   readonly memory: MemoryLink;
   onSay(listener: (said: Said) => void): () => void;
 }

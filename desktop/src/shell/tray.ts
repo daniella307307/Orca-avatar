@@ -1,5 +1,6 @@
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { MODE_LABELS, MODES, type Mode } from '../../../src/context/model';
+import { FOCUS_CHOICES, focusChoiceLabel, focusLabel, type FocusState } from '../../../src/focus/model';
 import type { VoicePhase } from '../../../src/platform/contract';
 import { voiceTrayItems, type VoiceTrayActions } from '../voice/trayItems';
 import type { Autostart } from './autostart';
@@ -28,6 +29,13 @@ export interface ModeItems {
   set(mode: Mode | null): void;
 }
 
+export interface FocusItems {
+  state(): FocusState;
+  start(minutes: number | null): void;
+  end(): void;
+  openSettings(): void;
+}
+
 export interface PauseItem {
   readonly label: string;
   resume(): void;
@@ -50,6 +58,7 @@ export interface TrayDeps {
   readonly voice: VoiceItems;
   readonly mode: ModeItems;
   readonly privacy: PrivacyItems;
+  readonly focus: FocusItems;
 }
 
 export interface ShellTray {
@@ -58,7 +67,7 @@ export interface ShellTray {
 }
 
 /** The tray menu holds only what works today. */
-export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut, voice, mode, privacy }: TrayDeps): ShellTray {
+export function createTray({ iconPath, openWorld, quit, autostart, companion, greetAtStartup, shortcut, voice, mode, privacy, focus }: TrayDeps): ShellTray {
   const tray = new Tray(nativeImage.createFromPath(iconPath));
   tray.setToolTip('ORCA');
   tray.on('click', openWorld);
@@ -103,6 +112,34 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
         render();
       },
     });
+    const session = focus.state();
+    const focusMenu: MenuItemConstructorOptions = {
+      label: 'Focus',
+      submenu: [
+        ...(session.state === 'on'
+          ? [
+              { label: `Focus: ${focusLabel(session, Date.now())}`, enabled: false },
+              {
+                label: 'End focus',
+                click: () => {
+                  focus.end();
+                  render();
+                },
+              },
+              { type: 'separator' as const },
+            ]
+          : []),
+        ...FOCUS_CHOICES.map((minutes): MenuItemConstructorOptions => ({
+          label: focusChoiceLabel(minutes),
+          click: () => {
+            focus.start(minutes);
+            render();
+          },
+        })),
+        { type: 'separator' },
+        { label: 'Check-in settings…', click: focus.openSettings },
+      ],
+    };
     const template: MenuItemConstructorOptions[] = [
       { label: 'Open world', click: openWorld },
       checkbox('Show companion', companion),
@@ -118,6 +155,7 @@ export function createTray({ iconPath, openWorld, quit, autostart, companion, gr
           },
         },
       ]),
+      focusMenu,
       { label: 'Privacy and memory…', click: privacy.openPanel },
       ...voiceTrayItems(voice.phase(), voice),
       login,

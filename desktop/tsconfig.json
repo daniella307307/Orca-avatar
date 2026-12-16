@@ -31,6 +31,7 @@
     "../src/companion/chat/model.ts",
     "../src/context/model.ts",
     "../src/context/privacy.ts",
-    "../src/context/memory.ts"
+    "../src/context/memory.ts",
+    "../src/focus/model.ts"
   ]
 }

@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent
 import { isPauseChoice, isPauseScope, isPrivacyFlag } from '../../../src/context/privacy';
 import { IPC, WORLD_ROUTES, type IpcInvokes, type IpcSends, type IpcSyncCalls, type OrcaWindow, type WorldRoute } from '../../../src/platform/contract';
 import { parseModeInput, type Context } from '../context/context';
+import { isLineAction, isSnoozeChoice, parseCheckInPatch, parseFocusInput } from '../../../src/focus/model';
+import type { Focus } from '../focus/focus';
 import type { MemoryService } from '../context/memory';
 import type { Assistant } from '../assistant/assistant';
 import type { Reminders } from '../reminders/scheduler';
@@ -58,13 +60,14 @@ export interface IpcDeps {
   readonly companion: Pick<Companion, 'owns' | 'setExpanded' | 'setShown'>;
   readonly voice: Voice;
   readonly context: Context;
+  readonly focus: Focus;
   readonly memory: MemoryService;
   readonly openWorld: (route: WorldRoute) => void;
   /** True once per app start, for the companion only. */
   readonly startupGreeting: (sender: WebContents) => boolean;
 }
 
-export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, context, memory, openWorld, startupGreeting }: IpcDeps): void {
+export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, context, focus, memory, openWorld, startupGreeting }: IpcDeps): void {
   const connected = new Set<number>();
   const peerOf = (contents: WebContents): Peer => ({
     id: contents.id,
@@ -144,6 +147,21 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
     if (isPauseScope(scope)) context.resume(scope);
   });
   handle(IPC.contextClearLog, () => context.clearLog());
+
+  // Arguments come from a page: a length that is not 5 to 180 whole minutes, a button that is not offered, or a setting that is
+  // not one of the offered values does nothing. The window that asked is named by main from the sender.
+  handle(IPC.focusStart, (sender, minutes) => {
+    const parsed = parseFocusInput(minutes);
+    if (parsed !== null) focus.start(parsed.minutes, windowOf(sender));
+  });
+  handle(IPC.focusEnd, (sender) => focus.end(windowOf(sender)));
+  handle(IPC.focusRespond, (sender, lineId, action) => {
+    if (Number.isSafeInteger(lineId) && isLineAction(action)) focus.respond(lineId, action, windowOf(sender));
+  });
+  handle(IPC.focusSetCheckIns, (_sender, patch) => focus.setCheckIns(parseCheckInPatch(patch)));
+  handle(IPC.focusSnooze, (_sender, choice) => {
+    if (isSnoozeChoice(choice)) focus.snooze(choice);
+  });
 
   handle(IPC.memoryList, () => memory.list());
   handle(IPC.memoryEdit, (_sender, id, text) => (Number.isSafeInteger(id) && typeof text === 'string' ? memory.edit(id, text) : { ok: false, error: 'not-found' }));

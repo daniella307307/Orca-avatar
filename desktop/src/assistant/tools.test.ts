@@ -20,6 +20,8 @@ let opened: WorldRoute[];
 let celebrations: number;
 let deps: ToolDeps;
 let modeSet: Mode | null;
+let started: (number | null)[];
+let focusRunning: boolean;
 let modeProblem: 'off' | 'paused' | null;
 let memory: MemoryService;
 let memoryState: { paused: boolean; guess: boolean };
@@ -40,6 +42,8 @@ beforeEach(() => {
     clock: () => NOW,
   });
   modeSet = null;
+  started = [];
+  focusRunning = false;
   modeProblem = null;
   memoryState = { paused: false, guess: true };
   memory = createMemory({ table: db.memories, paused: () => memoryState.paused, guessMood: () => memoryState.guess, changed: () => {}, withdrawn: () => {}, clock: () => NOW });
@@ -48,6 +52,7 @@ beforeEach(() => {
     dreams,
     openWorld: (route) => opened.push(route),
     memory,
+    focus: { start: (minutes) => void started.push(minutes), end: () => ({ ended: focusRunning }) },
     context: {
       setMode: (mode) => {
         if (modeProblem) return { ok: false, error: modeProblem };
@@ -70,7 +75,7 @@ const call = (name: string, input: unknown) => {
 
 describe('the tool set', () => {
   it('is declared in a fixed order, every tool strict and streaming its input', () => {
-    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream', 'set_mode', 'remember', 'forget']);
+    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream', 'set_mode', 'remember', 'forget', 'start_focus', 'end_focus']);
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool).toMatchObject({ strict: true, eager_input_streaming: true, input_schema: { type: 'object', additionalProperties: false } });
       expect([...(tool.input_schema.required ?? [])].sort()).toEqual(Object.keys(tool.input_schema.properties ?? {}).sort());
@@ -212,6 +217,35 @@ describe('set_mode', () => {
     expect(result.is_error).toBe(true);
     expect(body).toMatchObject({ ok: false, error: problem });
     expect(note).toBeNull();
+  });
+});
+
+describe('start_focus and end_focus', () => {
+  it('starts a session of whole minutes, or one with no end, and the chat says so', () => {
+    const timed = call('start_focus', { minutes: 50 });
+    expect(timed.body).toEqual({ ok: true, started: true, minutes: 50 });
+    expect(timed.note).toBe('Focus: 50 minutes');
+    const open = call('start_focus', { minutes: null });
+    expect(open.note).toBe('Focus until you stop');
+    expect(started).toEqual([50, null]);
+  });
+
+  it('does not run for a length outside 5 to 180, or one that is not a whole number', () => {
+    for (const minutes of [0, 4, 181, 100_000, 12.5, '25', undefined]) expect(call('start_focus', { minutes }).result.is_error).toBe(true);
+    expect(call('start_focus', {}).result.is_error).toBe(true);
+    expect(started).toEqual([]);
+  });
+
+  it('ends a running session with no input, and does nothing, quietly, when none runs', () => {
+    focusRunning = true;
+    const ended = call('end_focus', {});
+    expect(ended.body).toEqual({ ok: true, ended: true });
+    expect(ended.note).toBe('Focus ended');
+    focusRunning = false;
+    const none = call('end_focus', {});
+    expect(none.body).toEqual({ ok: true, ended: false });
+    expect(none.note).toBeNull();
+    expect(call('end_focus', { extra: 1 }).result.is_error).toBe(true);
   });
 });
 

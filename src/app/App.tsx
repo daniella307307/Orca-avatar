@@ -15,6 +15,7 @@ const ShortcutPage = lazy(() => import('./ShortcutPage'));
 const VoicePage = lazy(() => import('../voice/VoicePage'));
 const PrivacyPage = lazy(() => import('../context/PrivacyPage'));
 const MemoryPage = lazy(() => import('../context/MemoryPage'));
+const FocusPage = lazy(() => import('../focus/FocusPage'));
 
 const page = (node: React.ReactNode) => <Suspense fallback={null}>{node}</Suspense>;
 
@@ -36,6 +37,7 @@ const router = createBrowserRouter([
       ...(platform.kind === 'desktop' ? [{ path: '/shortcut', element: page(<ShortcutPage link={platform.desktop.shortcut} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/voice', element: page(<VoicePage link={platform.desktop.voice} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/privacy', element: page(<PrivacyPage link={platform.desktop.context} />) }] : []),
+      ...(platform.kind === 'desktop' ? [{ path: '/focus', element: page(<FocusPage link={platform.desktop.focus} />) }] : []),
       ...(platform.kind === 'desktop' ? [{ path: '/memory', element: page(<MemoryPage memory={platform.desktop.memory} context={platform.desktop.context} chat={platform.desktop.chat} />) }] : []),
     ],
   },

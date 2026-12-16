@@ -176,10 +176,10 @@ describe('the chat', () => {
     expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
   });
 
-  it('names what goes to Claude, reminders and dreams included', async () => {
+  it('names what goes to Claude, a running focus session, reminders and dreams included', async () => {
     await show(fakeChat().chat);
     const notice = screen.getByText(/^Sent to Anthropic’s Claude:/).textContent;
-    expect(notice).toMatch(/the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
+    expect(notice).toMatch(/the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
     expect(notice).toMatch(/Nothing else goes to Claude\./);
   });
 

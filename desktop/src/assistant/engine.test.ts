@@ -39,6 +39,7 @@ let prefix: Prefix;
 let provider: ScriptedProvider | null;
 let engine: ConversationEngine;
 let modeNote: NoteContext['mode'];
+let focusNote: NoteContext['focus'];
 let guessing: boolean;
 let context: Context;
 let memory: MemoryService;
@@ -66,12 +67,13 @@ function boot(script: Script | null, table: ConversationTable = db.conversations
     model: () => model,
     provider: () => provider,
     names: () => ({ twin: 'Muse', person: 'Ada' }),
-    notes: () => ({ mode: modeNote, guessMood: guessing, memory: memory.note() }),
+    notes: () => ({ mode: modeNote, guessMood: guessing, memory: memory.note(), focus: focusNote }),
     tools: {
       reminders,
       dreams: createDreamsEditor({ read: () => dreams, write: (v) => (dreams = v), celebrate: () => {}, newId: () => `d${++ids}`, clock: () => now }),
       openWorld: (route) => opened.push(route),
       context: { setMode: (mode) => ({ ok: true, state: mode === null ? NO_MODE : { mode, since: now } }) },
+      focus: { start: () => undefined, end: () => ({ ended: false }) },
       memory,
     },
     retentionDays: () => 30,
@@ -115,6 +117,7 @@ async function say(words: string) {
 
 beforeEach(() => {
   modeNote = null;
+  focusNote = null;
   guessing = true;
   temp = mkdtempSync(path.join(os.tmpdir(), 'orca-engine-'));
   ids = 0;

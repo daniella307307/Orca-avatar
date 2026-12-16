@@ -45,6 +45,15 @@ describe('the button beside her microphone that ends what she is doing without o
     expect(voice.calls).toEqual(['cancel']);
   });
 
+  it('leaves alone an Escape that something nearer already answered', () => {
+    const voice = show('listening');
+    const nearer = (event: KeyboardEvent) => event.preventDefault();
+    document.body.addEventListener('keydown', nearer);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.body.removeEventListener('keydown', nearer);
+    expect(voice.calls).toEqual([]);
+  });
+
   it('leaves Escape alone when it is not shown', () => {
     const ready = show('ready');
     fireEvent.keyDown(window, { key: 'Escape' });

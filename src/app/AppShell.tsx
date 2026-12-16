@@ -2,6 +2,9 @@ import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { activityBus } from '../activity/bus';
 import { FloatingMuse, MuseCanvasHost } from '../avatar';
+import { FocusLine } from '../focus/FocusLine';
+import focusStyles from '../focus/Focus.module.css';
+import { platform } from '../platform';
 import { useUnreadCount } from '../modules/inbox/store';
 import { useName, useTwinName } from '../me/profile';
 import { useCompanionShown } from '../platform/useCompanionShown';
@@ -45,6 +48,7 @@ export function AppShell() {
         ))}
       </nav>
       <main className={s.main}>
+        {platform.kind === 'desktop' && <FocusLine link={platform.desktop.focus} tone="page" className={focusStyles.shellLine} />}
         <Outlet />
       </main>
       {!companionShown && <FloatingMuse twinName={twinName} />}

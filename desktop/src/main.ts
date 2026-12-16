@@ -8,6 +8,9 @@ import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
 import { PAUSE_NAMES, PAUSE_SCOPES, describePause, PAUSE_FIELDS } from '../../src/context/privacy';
 import { createContext } from './context/context';
 import { createMemory } from './context/memory';
+import { createFocus, parseMinuteMs } from './focus/focus';
+import { createFocusNotices } from './focus/notify';
+import { createFocusScheduler } from './focus/scheduler';
 import { createAssistant, PRUNE_EVERY_MS } from './assistant/assistant';
 import { createCredentials } from './assistant/credentials';
 import { frozenPrefix, PERSONA } from './assistant/prompt';
@@ -138,6 +141,30 @@ if (!app.requestSingleInstanceLock()) {
       changed: (pending) => hub.broadcast(IPC.remindersChanged, pending),
     });
 
+    // A focus session you started, and her gentle lines for it. Only the session and the clock are read: no activity.
+    const focus = createFocus({
+      kv: db.kv,
+      publish: (key, value) => hub.publish(key, value),
+      say: (text) => hub.broadcast(IPC.say, { text }),
+      record: (value, source) => context.recordFocus(value, source),
+      changed: () => {
+        tray?.refresh();
+        focusScheduler.arm();
+      },
+      // The e2e cannot wait an hour: this shortens a minute in focus and check-in timing, and nothing else.
+      minuteMs: parseMinuteMs(process.env['ORCA_E2E_FOCUS_MINUTE_MS']),
+    });
+    const focusScheduler = createFocusScheduler({
+      focus,
+      fire: createFocusNotices({
+        iconPath: windows.iconPath,
+        companionShown: companion.isShown,
+        respond: (lineId, action, source) => focus.respond(lineId, action, source),
+        showCompanion: () => companion.setShown(true),
+      }),
+      tick: () => tray?.refresh(),
+    });
+
     const assistant = createAssistant({
       kv: db.kv,
       conversations: db.conversations,
@@ -148,6 +175,7 @@ if (!app.requestSingleInstanceLock()) {
       reminders,
       openWorld: (route) => world.show(route),
       context,
+      focus,
       memory,
       update: (key, value) => hub.update(key, value),
       celebrate: () => hub.raise({ type: 'task.completed' }),
@@ -193,6 +221,7 @@ if (!app.requestSingleInstanceLock()) {
       companion,
       voice,
       context,
+      focus,
       memory,
       openWorld,
       startupGreeting: (sender) => {
@@ -226,6 +255,12 @@ if (!app.requestSingleInstanceLock()) {
           }),
         openPanel: () => world.show('/privacy'),
       },
+      focus: {
+        state: focus.state,
+        start: (minutes) => focus.start(minutes, 'tray'),
+        end: () => focus.end('tray'),
+        openSettings: () => world.show('/focus'),
+      },
       voice: {
         phase: () => voice.status().phase,
         openSettings: () => world.show('/voice'),
@@ -249,10 +284,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (action === 'world') world.show();
 
-    // Timers stop counting during suspend, so reminders and pauses re-check the wall clock when the machine wakes, and retention with them.
+    // Timers stop counting during suspend, so reminders, pauses and focus lines re-check the wall clock when the machine wakes, and retention with them.
     const recheck = () => {
       reminders.check();
       context.check();
+      focusScheduler.check();
     };
     powerMonitor.on('resume', recheck);
     powerMonitor.on('unlock-screen', recheck);
@@ -264,10 +300,12 @@ if (!app.requestSingleInstanceLock()) {
       clearInterval(pruning);
       assistant.stop();
       context.stop();
+      focusScheduler.stop();
       voice.stop();
     });
     // Fires what came due while ORCA was not running, then keeps watch with every window closed.
     reminders.start();
+    focusScheduler.start();
 
     app.on('second-instance', (_event, argv) => {
       const next = launchAction(parseLaunchIntent(argv));

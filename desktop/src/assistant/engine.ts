@@ -161,7 +161,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
     const { memory } = source;
     const list = !memory.paused && (listed?.conversation !== row.id || listed.revision !== memory.revision || listed.guessMood !== source.guessMood);
     const noteMemory = memory.paused ? ({ state: 'paused' } as const) : list ? ({ state: 'list', items: memory.items } as const) : null;
-    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode, { mode: source.mode, guessMood: source.guessMood, memory: noteMemory }) }, null);
+    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode, { mode: source.mode, guessMood: source.guessMood, memory: noteMemory, focus: source.focus }) }, null);
 
     let usage = NO_USAGE;
     let requests = 0;

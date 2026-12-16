@@ -72,7 +72,7 @@ describe('the privacy panel', () => {
 
   it('says that a mode already sent stays in the current chat until a new one, whether modes are off or context is paused', async () => {
     await mount({ [PRIVACY_KEY]: JSON.stringify({ ...DEFAULT_PRIVACY, modes: false }) });
-    for (const said of screen.getAllByText(/from your next message she is told no mode/i)) expect(said.textContent).toMatch(/keep the mode they were sent with until you start a new chat/);
+    for (const said of screen.getAllByText(/from your next message she is told no mode/i)) expect(said.textContent).toMatch(/keep the mode (and the focus line )?they were sent with until you start a new chat/);
     expect(screen.getAllByText(/from your next message she is told no mode/i)).toHaveLength(2);
   });
 
@@ -120,5 +120,59 @@ describe('the privacy panel', () => {
     expect(link.pause).toHaveBeenCalledWith('recording', 'hour');
     fireEvent.click(screen.getByRole('switch', { name: 'Recording is on' }));
     expect(link.set).toHaveBeenCalledWith('recording', false);
+  });
+});
+
+describe('focus on the privacy panel', () => {
+  it('says what is kept and sent about a focus session, and when she checks in, with a link to the settings', async () => {
+    await mount();
+    const stays = screen.getByText('Stays on this computer:').closest('li')!.textContent!;
+    expect(stays).toMatch(/focus session you started/);
+    expect(stays).toMatch(/ORCA keeps no totals, streaks or history of focus sessions\. The last 20 context events below show when sessions started and ended, until you clear them\./);
+    expect(stays).toMatch(/Her notes about a running session, and the sessions she started or ended for you, stay with that conversation until it is deleted\./);
+    expect(stays).not.toMatch(/no record/);
+    expect(screen.getByText(/Goes to Claude/).closest('li')!.textContent).toMatch(/one line about a focus session you started, saying when it began, how long you set it for and how much time is left or over\./);
+    const alone = screen.getByRole('heading', { name: 'What she does on her own' }).closest('section')!;
+    expect(alone.textContent).toMatch(/Check-ins come only from a focus session you started/);
+    expect(within(alone).getByRole('link', { name: 'Check-in settings' }).getAttribute('href')).toBe('/focus');
+  });
+
+  it('says pausing context leaves the focus line out of her next note, while earlier notes in the chat keep it', async () => {
+    await mount();
+    const pause = screen.getByRole('heading', { name: 'Pause context' }).closest('section')!.textContent!;
+    expect(pause).toMatch(/from your next message she is told no mode and nothing about your focus session\. The session keeps running and showing\./);
+    expect(pause).toMatch(/Messages already in your current chat keep the mode and the focus line they were sent with until you start a new chat\./);
+  });
+
+  it('names everything she says on her own, not only check-ins', async () => {
+    await mount();
+    const alone = screen.getByRole('heading', { name: 'What she does on her own' }).closest('section')!.textContent!;
+    expect(alone).toMatch(/She says hello when ORCA starts, unless you turn off Greet me at startup in the tray, and again when you come back to ORCA after 30 minutes away\./);
+    expect(alone).toMatch(/She tells you when a reminder or something new arrives in your inbox, and she reacts to what you do inside ORCA\./);
+    expect(alone).toMatch(/at most three times a day \(twice by default\), never in quiet hours/);
+    expect(alone).not.toMatch(/Almost nothing|speaks up by herself only/);
+  });
+
+  it('lists a focus start and end in the context events, with where they came from', async () => {
+    await mount({
+      [CONTEXT_LOG_KEY]: JSON.stringify([
+        { at: Date.now() - 60_000, level: 0, kind: 'focus', value: 'start', source: 'tray' },
+        { at: Date.now(), level: 0, kind: 'focus', value: 'end', source: 'notice' },
+      ]),
+    });
+    const items = within(screen.getByRole('list', { name: 'Context events' })).getAllByRole('listitem');
+    expect(items[0]!.textContent).toMatch(/Focus ended, from a notification/);
+    expect(items[1]!.textContent).toMatch(/Focus started, from the tray/);
+  });
+
+  it('keeps two identical events from the same millisecond as two entries, each with a key of its own', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const twin = { at: Date.now(), level: 0, kind: 'focus', value: 'start', source: 'tray' };
+    const { storage } = await mount({ [CONTEXT_LOG_KEY]: JSON.stringify([twin, twin]) });
+    act(() => storage.applyRemote({ revision: 1, key: CONTEXT_LOG_KEY, value: JSON.stringify([twin, twin, { ...twin, value: 'end' }]) }));
+    const items = within(screen.getByRole('list', { name: 'Context events' })).getAllByRole('listitem');
+    expect(items.map((i) => /Focus (started|ended)/.exec(i.textContent!)?.[0])).toEqual(['Focus ended', 'Focus started', 'Focus started']);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
   });
 });

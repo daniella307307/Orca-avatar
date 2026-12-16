@@ -2,6 +2,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { createContext } from '../context/context';
 import { createMemory } from '../context/memory';
+import { createFocus } from '../focus/focus';
 import { AuthenticationError } from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEvent } from '../../../src/platform/contract';
@@ -58,6 +59,7 @@ const deps = (): AssistantDeps => ({
   scripted: null,
   reminders,
   openWorld: () => {},
+  focus: createFocus({ kv: db.kv, publish: () => undefined }),
   context: createContext({ kv: db.kv, publish: () => {} }),
   memory: createMemory({ table: db.memories, paused: () => false, guessMood: () => true, changed: () => {}, withdrawn: () => {} }),
   update: () => {},

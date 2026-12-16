@@ -97,7 +97,7 @@ const HOUR = 3_600_000;
 
 /**
  * The live e2e's twin: asked to be reminded of something, she sets a reminder two hours ahead with
- * `add_reminder`, then confirms from the tool's result; asked to be shown her room, she opens it with `open_world`; told "I'm coding now" (or studying, working, relaxing), she sets that mode; told "remember that ..." (or "remember mood: ...") she saves it, and "forget ..." deletes the one the notes list that contains those words;
+ * `add_reminder`, then confirms from the tool's result; asked to be shown her room, she opens it with `open_world`; asked for a focus session ("start a 25 minute focus", or "focus until I stop") she starts it with `start_focus`, and "end focus" ends it with `end_focus`; told "I'm coding now" (or studying, working, relaxing), she sets that mode; told "remember that ..." (or "remember mood: ...") she saves it, and "forget ..." deletes the one the notes list that contains those words;
  * anything else she repeats back.
  */
 export const demoScript =
@@ -106,13 +106,19 @@ export const demoScript =
     const last = request.messages.at(-1);
     const result = last?.role === 'user' && Array.isArray(last.content) ? last.content.find((b) => b.type === 'tool_result') : undefined;
     if (result) {
-      const answer = JSON.parse(String(result.content)) as { ok?: boolean; detail?: string; opened?: string; mode?: string; id?: number; reminder?: unknown };
+      const answer = JSON.parse(String(result.content)) as { ok?: boolean; detail?: string; opened?: string; mode?: string; id?: number; reminder?: unknown; started?: boolean; ended?: boolean };
       const line = !answer.ok
         ? `I couldn’t: ${answer.detail ?? 'something went wrong'}`
         : answer.opened
           ? 'Here it is.'
           : answer.mode
             ? `Noted: ${answer.mode}.`
+            : answer.started
+              ? 'Focus started.'
+              : answer.ended !== undefined
+                ? answer.ended
+                  ? 'Focus ended.'
+                  : 'No focus session was running.'
             : answer.id !== undefined
               ? 'Okay, I’ll remember that.'
               : answer.reminder
@@ -124,6 +130,10 @@ export const demoScript =
     if (/show me my room/i.test(said)) {
       return { content: [thinking(index), text('Opening it.'), toolUse(`toolu_scripted_${index}`, 'open_world', { place: 'world' })], stopReason: 'tool_use' };
     }
+    const focus = /\bstart a (\d+) minute focus\b/i.exec(said);
+    if (focus) return { content: [thinking(index), text('Okay.'), toolUse(`toolu_scripted_${index}`, 'start_focus', { minutes: Number(focus[1]) })], stopReason: 'tool_use' };
+    if (/\bfocus until i stop\b/i.test(said)) return { content: [thinking(index), text('Okay.'), toolUse(`toolu_scripted_${index}`, 'start_focus', { minutes: null })], stopReason: 'tool_use' };
+    if (/^end focus\b/i.test(said)) return { content: [thinking(index), text('Okay.'), toolUse(`toolu_scripted_${index}`, 'end_focus', {})], stopReason: 'tool_use' };
     const mode = /\bi(?:'|’)m (coding|studying|working|relaxing) now\b/i.exec(said);
     if (mode) return { content: [thinking(index), text('Okay.'), toolUse(`toolu_scripted_${index}`, 'set_mode', { mode: mode[1]!.toLowerCase() })], stopReason: 'tool_use' };
     const memory = /^remember (mood: |that )?(.+?)[.!?]*$/i.exec(said);

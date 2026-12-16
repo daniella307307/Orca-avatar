@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_LOG_MAX, parseContextLog, parseModeState, withContextEvent, type ContextEvent } from './model';
+import { CONTEXT_LOG_MAX, parseContextLog, parseModeState, withContextEvent, type ContextEvent, type Mode } from './model';
 
-const event = (at: number, value: ContextEvent['value'] = 'coding'): ContextEvent => ({ at, level: 0, kind: 'mode', value, source: 'tray' });
+const event = (at: number, value: Mode | null = 'coding'): ContextEvent => ({ at, level: 0, kind: 'mode', value, source: 'tray' });
 
 describe('parseModeState', () => {
   it('reads what main wrote', () => {
@@ -20,6 +20,11 @@ describe('the context log', () => {
     expect(log).toHaveLength(CONTEXT_LOG_MAX);
     expect(log[0]?.at).toBe(5);
     expect(log.at(-1)?.at).toBe(24);
+  });
+
+  it('keeps focus starts and ends with their source, and nothing else about a session', () => {
+    const focus: ContextEvent = { at: 7, level: 0, kind: 'focus', value: 'start', source: 'notice' };
+    expect(parseContextLog(JSON.stringify([focus, { ...focus, value: 'pause' }, { ...focus, source: 'phone' }]))).toEqual([focus]);
   });
 
   it('is read back from its stored text, dropping entries it does not understand', () => {

@@ -6,6 +6,7 @@
  */
 import type { ActivityRecord } from '../activity/events';
 import { CONTEXT_LOG_KEY, MODE_KEY, type Mode, type ModeState } from '../context/model';
+import { CHECK_INS_KEY, FOCUS_KEY, FOCUS_LINE_KEY, type CheckInPatch, type LineAction, type SnoozeChoice } from '../focus/model';
 import type { Memory, MemoryError } from '../context/memory';
 import { PRIVACY_KEY, type PauseChoice, type PauseScope, type PrivacyFlag } from '../context/privacy';
 
@@ -48,7 +49,7 @@ export type StateAck =
 export const COMPANION_SHOWN_KEY = 'orca.companion.shown';
 
 /** Keys only the main process writes. Windows read them and follow its broadcasts. */
-export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY, MODE_KEY, CONTEXT_LOG_KEY, PRIVACY_KEY];
+export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY, MODE_KEY, CONTEXT_LOG_KEY, PRIVACY_KEY, FOCUS_KEY, CHECK_INS_KEY, FOCUS_LINE_KEY];
 
 /** Storage keys windows may use. Main refuses anything else, so a page cannot touch shell settings. */
 export const SHARED_KEY = /^orca\.[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -96,7 +97,7 @@ export type ShortcutError = 'unavailable' | 'bad-binding' | 'unreadable' | 'fail
 export type ShortcutResult = { readonly ok: true; readonly status: ShortcutStatus } | { readonly ok: false; readonly error: ShortcutError };
 
 /** World pages main may open on its own: a notification click, a tray item, her `open_world` tool. */
-export const WORLD_ROUTES = ['/', '/diary', '/dreams', '/inbox', '/muse', '/shortcut', '/voice', '/privacy', '/memory'] as const;
+export const WORLD_ROUTES = ['/', '/diary', '/dreams', '/inbox', '/muse', '/shortcut', '/voice', '/privacy', '/memory', '/focus'] as const;
 export type WorldRoute = (typeof WORLD_ROUTES)[number];
 
 /** One line of the chat, as the companion shows it. Main derives these from what it stored; pages never see the API's content. */
@@ -347,6 +348,11 @@ export const IPC = {
   memoryUndo: 'orca:memory-undo',
   memoryForgetAll: 'orca:memory-forget-all',
   memoryChanged: 'orca:memory-changed',
+  focusStart: 'orca:focus-start',
+  focusEnd: 'orca:focus-end',
+  focusRespond: 'orca:focus-respond',
+  focusSetCheckIns: 'orca:focus-set-check-ins',
+  focusSnooze: 'orca:focus-snooze',
   say: 'orca:say',
 } as const;
 
@@ -392,6 +398,11 @@ export interface IpcInvokes {
   readonly [IPC.memoryRemove]: { readonly args: readonly [number]; readonly result: void };
   readonly [IPC.memoryUndo]: { readonly args: readonly [number]; readonly result: void };
   readonly [IPC.memoryForgetAll]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.focusStart]: { readonly args: readonly [number | null]; readonly result: void };
+  readonly [IPC.focusEnd]: { readonly args: readonly []; readonly result: void };
+  readonly [IPC.focusRespond]: { readonly args: readonly [number, LineAction]; readonly result: void };
+  readonly [IPC.focusSetCheckIns]: { readonly args: readonly [CheckInPatch]; readonly result: void };
+  readonly [IPC.focusSnooze]: { readonly args: readonly [SnoozeChoice]; readonly result: void };
 }
 
 /** Arguments and result of each `ipcRenderer.sendSync` channel. Only for what must be known before the page goes on. */
@@ -536,6 +547,20 @@ export interface ContextLink {
 }
 
 /**
+ * Writes only: pages read the session, the check-in settings and her waiting line as main-owned shared keys (`orca.focus`,
+ * `orca.check-ins`, `orca.focus-line`) through `storage`. Main parses every argument, and a window can name no source.
+ */
+export interface FocusLink {
+  /** Whole minutes from 5 to 180, or null for until-I-stop. Replaces a running session. */
+  start(minutes: number | null): Promise<void>;
+  end(): Promise<void>;
+  /** A button on her line; `lineId` is the line's `id`, so an answer to a line that is gone does nothing. */
+  respond(lineId: number, action: LineAction): Promise<void>;
+  setCheckIns(patch: CheckInPatch): Promise<void>;
+  snooze(choice: SnoozeChoice): Promise<void>;
+}
+
+/**
  * Main is the only writer, and only her `remember` tool adds a memory; pages see, edit and delete. Pausing memory and the mood-guess switch are on `ContextLink`.
  * `edit`, `remove` and `forgetAll` end the current conversation, whose notes may list the memory; `undo` keeps it.
  */
@@ -568,11 +593,12 @@ export interface OrcaBridge {
   readonly companion: CompanionLink;
   readonly voice: VoiceLink;
   readonly context: ContextLink;
+  readonly focus: FocusLink;
   readonly memory: MemoryLink;
   readonly onSay: (listener: (said: Said) => void) => () => void;
 }
 
 /** Runtime list of the bridge's keys; the type check below keeps it in step with `OrcaBridge`. */
-export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'memory', 'onSay'] as const satisfies readonly (keyof OrcaBridge)[];
+export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'focus', 'memory', 'onSay'] as const satisfies readonly (keyof OrcaBridge)[];
 type MissingBridgeKeys = Exclude<keyof OrcaBridge, (typeof ORCA_BRIDGE_KEYS)[number]>;
 export const bridgeKeysAreComplete: MissingBridgeKeys extends never ? true : never = true;

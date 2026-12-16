@@ -45,6 +45,8 @@ export interface Context {
   noted(): ChosenMode | null;
   /** While context is paused, a change from the tray or a window is kept but not logged, and her tool is refused: nothing the person says is noted. */
   setMode(mode: Mode | null, source: ContextSource): SetModeResult;
+  /** A focus session began or ended. Like a mode change, it is not logged while context is paused. The session itself is not the context's to pause. */
+  recordFocus(value: 'start' | 'end', source: ContextSource): void;
   log(): readonly ContextEvent[];
   clearLog(): void;
   privacy(): PrivacySettings;
@@ -124,6 +126,9 @@ export function createContext({ kv, publish, say = () => undefined, changed = ()
     noted: () => (mode.mode === null || !settings.modes || paused('context') ? null : mode),
     log: () => log,
     clearLog: () => saveLog([]),
+    recordFocus(value, source) {
+      if (!paused('context')) saveLog(withContextEvent(log, { at: clock(), level: 0, kind: 'focus', value, source }));
+    },
     setMode(next, source) {
       if (!settings.modes) return { ok: false, error: 'off' };
       const isPausedNow = paused('context');

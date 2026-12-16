@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useAvatarEngine } from '../avatar/engine/controller';
 import { MuseCanvasHost, MuseSurface } from '../avatar/MuseSurface';
 import { useSpeech } from '../avatar/useSpeech';
+import { FocusLine } from '../focus/FocusLine';
 import { useTwinName } from '../me/profile';
 import { platform } from '../platform';
 import type { DesktopCapabilities } from '../platform';
@@ -42,6 +43,7 @@ export function Companion() {
       <div className={s.bubbleSlot} role="status" aria-live="polite">
         {bubble && <p className={s.bubble}>{bubble}</p>}
       </div>
+      {desktop && <FocusLine link={desktop.focus} tone="glass" className={s.focusLine} />}
       <div className={s.stage}>
         <MuseSurface framing="full" />
       </div>
@@ -74,7 +76,8 @@ function ExpandedCompanion({ desktop, twinName, state, onCollapse, onSetUpVoice 
           </svg>
         </button>
       </header>
-      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="companion" voice={{ link: desktop.voice, openSetup: onSetUpVoice }} context={desktop.context} memory={desktop.memory} openPrivacy={() => void desktop.companion.openWorld('/privacy')} />
+      <FocusLine link={desktop.focus} tone="glass" className={s.chatFocusLine} />
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="companion" voice={{ link: desktop.voice, openSetup: onSetUpVoice }} context={desktop.context} focus={{ link: desktop.focus, openSettings: () => void desktop.companion.openWorld('/focus') }} memory={desktop.memory} openPrivacy={() => void desktop.companion.openWorld('/privacy')} />
       <MuseCanvasHost />
     </main>
   );

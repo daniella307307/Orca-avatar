@@ -34,6 +34,7 @@ function register(hub: Partial<StateHub>, rest: Partial<IpcDeps> = {}) {
     companion: {} as IpcDeps['companion'],
     voice: {} as IpcDeps['voice'],
     context: {} as IpcDeps['context'],
+    focus: {} as IpcDeps['focus'],
     memory: {} as IpcDeps['memory'],
     openWorld: () => undefined,
     startupGreeting: () => false,
@@ -179,5 +180,55 @@ describe('voice, as the pages may reach it', () => {
     await invokeFrom('orca:companion-open-world', her, APP, { toString: () => '/voice' });
     await invokeFrom('orca:companion-open-world', world, APP, '/voice');
     expect(opened).toEqual(['/voice']);
+  });
+});
+
+describe('focus, as the pages may reach it', () => {
+  const her = { id: 1 };
+  const world = { id: 2 };
+  const APP = 'app://orca/';
+  const calls: unknown[][] = [];
+  const focus = {
+    start: (...args: unknown[]) => void calls.push(['start', ...args]),
+    end: (...args: unknown[]) => void calls.push(['end', ...args]),
+    respond: (...args: unknown[]) => void calls.push(['respond', ...args]),
+    setCheckIns: (...args: unknown[]) => void calls.push(['setCheckIns', ...args]),
+    snooze: (...args: unknown[]) => void calls.push(['snooze', ...args]),
+  } as unknown as IpcDeps['focus'];
+  const setup = () => register({}, { focus, companion: { owns: (s: unknown) => s === her } as unknown as IpcDeps['companion'] });
+  afterEach(() => void (calls.length = 0));
+
+  it('starts a session from the window that asked, named by main', async () => {
+    setup();
+    await invokeFrom('orca:focus-start', her, APP, 25);
+    await invokeFrom('orca:focus-start', world, APP, null);
+    await invokeFrom('orca:focus-end', world, APP);
+    expect(calls).toEqual([['start', 25, 'companion'], ['start', null, 'world'], ['end', 'world']]);
+  });
+
+  it('starts nothing for a length that is not 5 to 180 whole minutes, so a crafted call cannot start a session of years', async () => {
+    setup();
+    for (const odd of [0, 4, 181, 525_600, 25.5, -25, Number.NaN, Infinity, '25', undefined, {}, [25]]) await invokeFrom('orca:focus-start', world, APP, odd);
+    expect(calls).toEqual([]);
+  });
+
+  it('passes only offered check-in settings and snooze choices', async () => {
+    setup();
+    await invokeFrom('orca:focus-set-check-ins', world, APP, { perDay: 1000, on: false, from: 45, to: 90, snoozedUntil: Infinity, extra: 1 });
+    await invokeFrom('orca:focus-snooze', world, APP, 'forever');
+    await invokeFrom('orca:focus-snooze', world, APP, 'tomorrow');
+    await invokeFrom('orca:focus-respond', world, APP, 3.5, 'keep-going');
+    await invokeFrom('orca:focus-respond', world, APP, 3, 'give-up');
+    await invokeFrom('orca:focus-respond', world, APP, 3, 'snooze');
+    await invokeFrom('orca:focus-respond', world, APP, 3, 'no-more-today');
+    expect(calls).toEqual([['setCheckIns', { on: false, to: 90 }], ['snooze', 'tomorrow'], ['respond', 3, 'no-more-today', 'world']]);
+  });
+
+  it('refuses every focus call from a page that is not ours', async () => {
+    setup();
+    await expect(invokeFrom('orca:focus-start', world, 'https://example.com/', 25)).rejects.toThrow(/untrusted frame/);
+    await expect(invokeFrom('orca:focus-end', world, 'app://elsewhere/')).rejects.toThrow(/untrusted frame/);
+    await expect(invokeFrom('orca:focus-set-check-ins', world, 'https://example.com/', { on: false })).rejects.toThrow(/untrusted frame/);
+    expect(calls).toEqual([]);
   });
 });

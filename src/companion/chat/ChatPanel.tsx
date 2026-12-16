@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ModeControl } from '../../context/ModeControl';
+import { FocusControl } from '../../focus/FocusControl';
 import { useMemories } from '../../context/useMemories';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type MemoryLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
@@ -24,7 +25,7 @@ export function useChat(link: ChatLink): ChatState {
 const SEND_ERRORS = { busy: 'She is still answering.', empty: 'Write something first.', 'too-long': `That is over ${CHAT_TEXT_MAX} characters.` } as const;
 
 const NOTICE =
-  'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
+  'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
 
 function UndoRemembered({ id, memories, undo }: { id: number; memories: readonly { readonly id: number }[] | null; undo: (id: number) => void }) {
   if (memories && !memories.some((m) => m.id === id)) return <span className={s.undone}>Removed</span>;
@@ -43,11 +44,12 @@ export interface ChatPanelProps {
   readonly voice?: { readonly link: VoiceLink; readonly openSetup: () => void };
   readonly openPrivacy?: () => void;
   readonly context?: ContextLink;
+  readonly focus?: { readonly link: FocusLink; readonly openSettings: () => void };
   readonly memory?: MemoryLink;
 }
 
 /** Her chat: the conversation, the composer, and the chat settings behind a button. */
-export function ChatPanel({ chat, assistant, twinName, place, voice, context, memory, openPrivacy }: ChatPanelProps) {
+export function ChatPanel({ chat, assistant, twinName, place, voice, context, focus, memory, openPrivacy }: ChatPanelProps) {
   const state = useChat(chat);
   const memories = useMemories(memory);
   const voiceStatus = useVoiceStatus(voice?.link ?? null);
@@ -102,6 +104,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, me
     <section className={s.chat} aria-label={`Chat with ${twinName}`}>
       <div className={s.tools}>
         {context && <ModeControl link={context} className={s.mode} selectClassName={s.modeSelect} />}
+        {focus && <FocusControl link={focus.link} openSettings={focus.openSettings} />}
         <button type="button" className={s.tool} onClick={() => void chat.newChat()} disabled={lines.length === 0 && !busy}>
           New chat
         </button>

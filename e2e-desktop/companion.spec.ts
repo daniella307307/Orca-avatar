@@ -29,6 +29,8 @@ const storedState = (file: string, key: string) => JSON.parse(readKv(file, key) 
 const avatarItems = (page: Page): Promise<string> => page.evaluate(() => document.documentElement.dataset['wardrobeItems'] ?? '');
 const rendered = (page: Page) => expect.poll(() => avatarItems(page), { timeout: 60_000 }).not.toBe('');
 const herState = (page: Page) => page.locator('main').getAttribute('data-state');
+/** Her bubble saying `text`. Her window has a second live region, which waits for her focus line. */
+const bubble = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 /** Watches her state every 50 ms (shorter than any performance) and returns every state seen. */
 async function watchStates(page: Page, ms: number): Promise<string[]> {
@@ -163,7 +165,7 @@ test('a dream completed in the world makes the companion celebrate', async () =>
   await world.getByRole('button', { name: 'Add dream' }).click();
   await world.getByRole('checkbox').check();
   await expect.poll(() => herState(companion), { intervals: [50] }).toBe('celebrating');
-  await expect(companion.getByRole('status')).toHaveText('Done! That’s one off the list ✦');
+  await expect(bubble(companion, 'Done! That’s one off the list ✦')).toBeVisible();
 });
 
 test('clicking her in the companion says hi, the world sees it, and only the handle drags the window', async () => {
@@ -217,7 +219,7 @@ test('she greets you once at startup when the setting is on, and not when it is 
   let companion = await companionPage(shell.app);
   await rendered(companion);
   await expect.poll(() => herState(companion), { intervals: [50] }).toBe('greeting');
-  await expect(companion.getByRole('status')).toHaveText('Hey you ✦ good to see you.');
+  await expect(bubble(companion, 'Hey you ✦ good to see you.')).toBeVisible();
   // Once per app start: a reload of her page does not greet again.
   await companion.reload();
   await rendered(companion);

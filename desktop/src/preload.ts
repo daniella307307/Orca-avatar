@@ -88,6 +88,13 @@ const bridge: OrcaBridge = {
     resume: (scope) => invoke(IPC.contextResume, scope),
     clearLog: () => invoke(IPC.contextClearLog),
   },
+  focus: {
+    start: (minutes) => invoke(IPC.focusStart, minutes),
+    end: () => invoke(IPC.focusEnd),
+    respond: (lineId, action) => invoke(IPC.focusRespond, lineId, action),
+    setCheckIns: (patch) => invoke(IPC.focusSetCheckIns, patch),
+    snooze: (choice) => invoke(IPC.focusSnooze, choice),
+  },
   memory: {
     list: () => invoke(IPC.memoryList),
     edit: (id, text) => invoke(IPC.memoryEdit, id, text),

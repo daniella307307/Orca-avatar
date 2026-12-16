@@ -12,7 +12,7 @@ function useEscapeAnywhereToCancel(voice: VoiceLink, active: boolean): void {
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       event.preventDefault();
       void voice.cancel();
     };

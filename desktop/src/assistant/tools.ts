@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { REMINDER_TEXT_MAX, type AddReminderResult, type SetModeResult, type Reminder, type ReminderError, type WorldRoute } from '../../../src/platform/contract';
 import { MEMORY_KINDS, MEMORY_PROBLEMS, MEMORY_TEXT_MAX, isMemoryKind, type MemoryKind } from '../../../src/context/memory';
 import { MODE_LABELS, MODES, type Mode } from '../../../src/context/model';
+import { FOCUS_MINUTES, parseFocusInput } from '../../../src/focus/model';
 import type { MemoryService } from '../context/memory';
 import type { DreamsEditor } from './dreams';
 import { localIso, parseInstant, shortTime } from './time';
@@ -13,6 +14,8 @@ export interface ToolDeps {
   readonly dreams: DreamsEditor;
   readonly openWorld: (route: WorldRoute) => void;
   readonly context: { setMode(mode: Mode | null): SetModeResult };
+  /** A timer you asked for, like reminders: it works while context is paused. */
+  readonly focus: { start(minutes: number | null): void; end(): { ended: boolean } };
   readonly memory: Pick<MemoryService, 'remember' | 'forget'>;
 }
 
@@ -222,6 +225,42 @@ const setMode = defineTool(
   },
 );
 
+const startFocus = defineTool(
+  {
+    name: 'start_focus',
+    description:
+      'Start a focus session: a timer ORCA keeps for them, which replaces one already running. Call this only when they ask for one, or say yes when you offer, never on your own. ' +
+      `Give the length in minutes, a whole number from ${FOCUS_MINUTES.min} to ${FOCUS_MINUTES.max}, or null when they want it to run until they stop it. ` +
+      'ORCA tells them when the time is up, and may check in if it runs long. It never watches what they do.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        minutes: { anyOf: [{ type: 'integer' }, { type: 'null' }], description: `Whole minutes, ${FOCUS_MINUTES.min} to ${FOCUS_MINUTES.max}, or null for until they stop.` },
+      },
+      required: ['minutes'],
+      additionalProperties: false,
+    },
+  },
+  (r) => parseFocusInput(r['minutes']),
+  ({ minutes }, { focus }) => {
+    focus.start(minutes);
+    return ok({ ok: true, started: true, minutes }, minutes === null ? 'Focus until you stop' : `Focus: ${minutes} minutes`);
+  },
+);
+
+const endFocus = defineTool(
+  {
+    name: 'end_focus',
+    description: 'End the focus session that is running. Call this when they say they are done focusing or ask you to stop the timer. If none is running, it does nothing.',
+    input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  () => ({}),
+  (_input, { focus }) => {
+    const { ended } = focus.end();
+    return ok({ ok: true, ended }, ended ? 'Focus ended' : null);
+  },
+);
+
 const remember = defineTool(
   {
     name: 'remember',
@@ -278,7 +317,7 @@ const forget = defineTool(
  * request: adding or reordering one would change the prefix that preserved thinking and the prompt
  * cache depend on, which starts a new conversation (the prefix hash changes).
  */
-const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream, setMode, remember, forget];
+const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream, setMode, remember, forget, startFocus, endFocus];
 
 export const TOOL_DEFINITIONS: readonly Anthropic.Beta.BetaTool[] = TOOLS.map((t) => t.definition);
 

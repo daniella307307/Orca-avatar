@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import personaSource from '../../assistant/persona.md?raw';
 import type { OrcaWindow } from '../../../src/platform/contract';
+import type { FocusNote } from '../../../src/focus/model';
 import { localIso, localTimeZone, spokenTime } from './time';
 import { TOOL_DEFINITIONS } from './tools';
 
@@ -58,6 +59,8 @@ export interface NoteContext {
   readonly mode: { readonly label: string; readonly since: number } | null;
   readonly guessMood: boolean;
   readonly memory: { readonly state: 'paused' } | { readonly state: 'list'; readonly items: readonly NoteMemory[] } | null;
+  /** The running focus session, or null: none, or context is paused. */
+  readonly focus: FocusNote | null;
 }
 
 export interface NoteMemory {
@@ -68,11 +71,12 @@ export interface NoteMemory {
 
 export interface NoteSource {
   readonly mode: NoteContext['mode'];
+  readonly focus: NoteContext['focus'];
   readonly guessMood: boolean;
   readonly memory: { readonly paused: boolean; readonly revision: number; readonly items: readonly NoteMemory[] };
 }
 
-export const NO_NOTE_CONTEXT: NoteContext = { mode: null, guessMood: true, memory: null };
+export const NO_NOTE_CONTEXT: NoteContext = { mode: null, guessMood: true, memory: null, focus: null };
 
 function memoryLines(memory: NonNullable<NoteContext['memory']>): string[] {
   if (memory.state === 'paused') return ['Memory is paused: do not save memories or use any until they resume it.'];
@@ -95,6 +99,12 @@ function since(start: number, now: number): string {
   return days > 0 && days <= 6 ? `${weekday.format(start)} ${clock.format(start)}` : spokenTime(start);
 }
 
+/** One line, such as "Focus session: started 09:10, 50 minutes, 20 left." It says what they started, never how it is going. */
+function focusLine({ startedAt, minutes, left }: FocusNote, now: number): string {
+  const length = minutes === null || left === null ? 'until they stop' : `${minutes} minutes, ${left > 0 ? `${left} left` : left === 0 ? 'time is up' : `${-left} over`}`;
+  return `Focus session: started ${since(startedAt, now)}, ${length}.`;
+}
+
 /**
  * The context note appended after each of their messages as a `role: "system"` message. It is
  * never edited afterwards, so the prefix of every later request stays as it was. A spoken turn
@@ -107,6 +117,7 @@ export function contextNote(now: number, names: Names, { spoken }: Pick<TurnMode
     `Your name: ${names.twin}.`,
     names.person ? `Their name: ${names.person}.` : 'They have not set a name.',
     ...(context.mode ? [`Mode: ${context.mode.label}, since ${since(context.mode.since, now)}.`] : []),
+    ...(context.focus ? [focusLine(context.focus, now)] : []),
     ...(context.guessMood ? [] : ['Mood guessing is turned off: do not guess how they feel, and do not save a mood.']),
     ...(context.memory ? memoryLines(context.memory) : []),
     ...(spoken
