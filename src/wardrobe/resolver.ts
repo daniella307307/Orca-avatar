@@ -1,4 +1,4 @@
-import { DEFAULT_OUTFIT } from './registry';
+import { DEFAULT_OUTFIT } from './builtins';
 import { REQUIRED_SLOTS, SLOTS, type ItemId, type Outfit, type SlotId, type WardrobeItem } from './types';
 
 /** Looks an item up by id. The registry's `getItem` in the app, a fixture in tests. */

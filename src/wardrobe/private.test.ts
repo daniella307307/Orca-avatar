@@ -1,5 +1,6 @@
 import { parseItem } from './parse';
-import { DEFAULT_OUTFIT, getItem } from './registry';
+import { DEFAULT_OUTFIT } from './builtins';
+import { getItem } from './registry';
 import { wear } from './resolver';
 import { AESTHETICS, CATEGORIES, REQUIRED_SLOTS, SLOTS, type ItemId, type WardrobeItem } from './types';
 

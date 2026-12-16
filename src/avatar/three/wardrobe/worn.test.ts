@@ -1,4 +1,4 @@
-import { DEFAULT_OUTFIT } from '../../../wardrobe/registry';
+import { DEFAULT_OUTFIT } from '../../../wardrobe/builtins';
 import { parseItem } from '../../../wardrobe/parse';
 import type { Outfit, WardrobeItem } from '../../../wardrobe/types';
 import { paintLayersOf } from './makeup';

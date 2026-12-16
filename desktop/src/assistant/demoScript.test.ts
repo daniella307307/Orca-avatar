@@ -24,6 +24,11 @@ describe('the scripted twin', () => {
     expect(call(ask('I’m relaxing now'))).toMatchObject({ name: 'set_mode', input: { mode: 'relaxing' } });
   });
 
+  it('tries a piece on, or wears a saved outfit, by the name she is given', () => {
+    expect(call(ask('Try on Mini handbag'))).toMatchObject({ name: 'try_item', input: { item: 'Mini handbag' } });
+    expect(call(ask('wear my Picnic outfit.'))).toMatchObject({ name: 'wear_saved_outfit', input: { outfit: 'Picnic' } });
+  });
+
   it('remembers a fact or a mood on request', () => {
     expect(call(ask('Remember that I like oat milk.'))).toMatchObject({ name: 'remember', input: { text: 'I like oat milk', kind: 'fact' } });
     expect(call(ask('remember mood: sounded tired'))).toMatchObject({ name: 'remember', input: { text: 'Sounded tired', kind: 'mood' } });

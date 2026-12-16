@@ -10,6 +10,7 @@ import type { Share } from '../../../src/context/share';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
 import { createAssistant, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
+import { BUILTIN_ITEMS } from '../../../src/wardrobe/builtins';
 import { createCredentials, type Keyring } from './credentials';
 import { frozenPrefix, PERSONA } from './prompt';
 import { ProviderError } from './provider';
@@ -83,6 +84,7 @@ const deps = (): AssistantDeps => ({
   appCategory: { current: () => null },
   share: waiting,
   memory: createMemory({ table: db.memories, paused: () => false, guessMood: () => true, changed: () => {}, withdrawn: () => {} }),
+  wardrobeItems: BUILTIN_ITEMS,
   update: () => {},
   celebrate: () => {},
   emit: (event) => events.push(event),

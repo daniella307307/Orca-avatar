@@ -11,7 +11,7 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": ["node", "vite/client"],
     "composite": true,
     "emitDeclarationOnly": true,
     "rootDir": "..",
@@ -35,6 +35,16 @@
     "../src/context/share.ts",
     "../src/context/memory.ts",
     "../src/focus/model.ts",
-    "../src/voice/labels.ts"
+    "../src/voice/labels.ts",
+    "../src/avatar/customization/achievements.ts",
+    "../src/avatar/customization/catalog.ts",
+    "../src/wardrobe/browse.ts",
+    "../src/wardrobe/builtins.ts",
+    "../src/wardrobe/closetData.ts",
+    "../src/wardrobe/parse.ts",
+    "../src/wardrobe/registry.ts",
+    "../src/wardrobe/resolver.ts",
+    "../src/wardrobe/types.ts",
+    "../src/wardrobe/generate/recipe.ts"
   ]
 }

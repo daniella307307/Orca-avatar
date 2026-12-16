@@ -17,7 +17,7 @@ import { BLANK_FACE, FACE, faceExpressionNames, nextFace, type FaceWeights } fro
 import { disposeVrm, loadVrm } from './loadVrm';
 import { BONES, boneRotation } from './retarget';
 import { applyTints } from './tint';
-import { DEFAULT_OUTFIT } from '../../../wardrobe/registry';
+import { DEFAULT_OUTFIT } from '../../../wardrobe/builtins';
 import type { Outfit } from '../../../wardrobe/types';
 import { devOutfitOverride } from '../wardrobe/devOutfit';
 import { publishRendered } from '../../rendered';

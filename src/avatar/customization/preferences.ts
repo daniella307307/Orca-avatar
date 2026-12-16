@@ -1,20 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { jsonStorage, shareStore } from '../../platform/storage';
+import type { LegacyOutfit } from '../../wardrobe/types';
 import { DEFAULT_LOOK, parseLook, type AvatarLook, type EnvironmentId } from './catalog';
 
 export type DockSide = 'left' | 'right';
 export type FloatingMode = 'compact' | 'expanded' | 'hidden';
-
-/**
- * What she wore before the closet existed, carried from the v1 look until the
- * closet turns it into her first outfit and clears it.
- */
-export interface LegacyOutfit {
-  readonly outfitColor?: string;
-  readonly jewelry?: readonly string[];
-  readonly accessory?: string;
-}
 
 export interface MusePreferences {
   look: AvatarLook;

@@ -1,6 +1,6 @@
 import { resolveLook, runwayLooks } from './looks';
-import type { Collection, SavedOutfit } from './closet';
-import { DEFAULT_OUTFIT } from './registry';
+import type { Collection, SavedOutfit } from './closetData';
+import { DEFAULT_OUTFIT } from './builtins';
 
 const saved = (id: string): SavedOutfit => ({ id, name: `Look ${id}`, outfit: DEFAULT_OUTFIT, createdAt: 0 });
 const ALL = [saved('a'), saved('b'), saved('c')];

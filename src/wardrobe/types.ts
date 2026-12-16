@@ -158,3 +158,13 @@ export interface WornItem {
 
 /** What she is wearing, slot by slot. A covering item appears only under its own slot. */
 export type Outfit = Readonly<Partial<Record<SlotId, WornItem>>>;
+
+/**
+ * What she wore before the closet existed, carried from the v1 look until the
+ * closet turns it into her first outfit and clears it.
+ */
+export interface LegacyOutfit {
+  readonly outfitColor?: string;
+  readonly jewelry?: readonly string[];
+  readonly accessory?: string;
+}

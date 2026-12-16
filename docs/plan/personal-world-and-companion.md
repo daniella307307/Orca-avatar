@@ -193,8 +193,9 @@ interface Closet {
 - **Tools** (strict JSON schemas, executed in main, each mapped onto an existing store):
   - reminders: `add_reminder`, `list_reminders`
   - dreams: `add_dream`, `complete_dream`
-  - focus: `start_focus_session`
-  - wardrobe: `try_item`, `wear_saved_outfit`
+  - modes: `set_mode`
+  - focus: `start_focus`, `end_focus`
+  - wardrobe: `try_item`, `wear_saved_outfit` (built; they edit the closet from main, [ADR 0012](../adr/0012-wardrobe-tools.md))
   - navigation: `open_world`
   - memory: `remember`, `forget`
 - **Persona.** A versioned file, `desktop/assistant/persona.md`: warm, intelligent, playful, supportive, slightly witty. It never claims feelings it doesn't have and never diagnoses. It may guess your mood from what you say and checks the guess with you (decision 4), but never infers it from monitored activity.

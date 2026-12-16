@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemory, type MemoryService } from '../context/memory';
 import { NO_MODE, type Mode } from '../../../src/context/model';
 import type { WorldRoute } from '../../../src/platform/contract';
+import { BUILTIN_ITEMS, DEFAULT_OUTFIT } from '../../../src/wardrobe/builtins';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
 import { createDreamsEditor, readDreams } from './dreams';
 import { PERSONA } from './prompt';
 import { localIso } from './time';
 import { runTool, TOOL_DEFINITIONS, type ToolDeps } from './tools';
+import { createWardrobeEditor } from './wardrobe';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 11, 9, 0, 0);
@@ -16,6 +18,7 @@ const NOW = Date.UTC(2026, 11, 11, 9, 0, 0);
 let db: Database;
 let reminders: Reminders;
 let stored: string | null;
+let wardrobeStore: Map<string, string>;
 let opened: WorldRoute[];
 let celebrations: number;
 let deps: ToolDeps;
@@ -32,6 +35,7 @@ beforeEach(() => {
   ids = 0;
   reminders = createReminders({ table: db.reminders, fire: () => {}, changed: () => {}, clock: () => NOW, newId: () => `r${++ids}` });
   stored = null;
+  wardrobeStore = new Map();
   opened = [];
   celebrations = 0;
   const dreams = createDreamsEditor({
@@ -50,6 +54,7 @@ beforeEach(() => {
   deps = {
     reminders,
     dreams,
+    wardrobe: createWardrobeEditor({ items: BUILTIN_ITEMS, read: (key) => wardrobeStore.get(key) ?? null, write: (key, value) => void wardrobeStore.set(key, value) }),
     openWorld: (route) => opened.push(route),
     memory,
     focus: { start: (minutes) => void started.push(minutes), end: () => ({ ended: focusRunning }) },
@@ -75,7 +80,7 @@ const call = (name: string, input: unknown) => {
 
 describe('the tool set', () => {
   it('is declared in a fixed order, every tool strict and streaming its input', () => {
-    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream', 'set_mode', 'remember', 'forget', 'start_focus', 'end_focus']);
+    expect(TOOL_DEFINITIONS.map((t) => t.name)).toEqual(['add_reminder', 'list_reminders', 'open_world', 'add_dream', 'complete_dream', 'set_mode', 'remember', 'forget', 'start_focus', 'end_focus', 'try_item', 'wear_saved_outfit']);
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool).toMatchObject({ strict: true, eager_input_streaming: true, input_schema: { type: 'object', additionalProperties: false } });
       expect([...(tool.input_schema.required ?? [])].sort()).toEqual(Object.keys(tool.input_schema.properties ?? {}).sort());
@@ -338,4 +343,79 @@ it('turns a tool that throws into an error result for the model', () => {
   const { result, body } = call('open_world', { place: 'diary' });
   expect(result.is_error).toBe(true);
   expect(body).toMatchObject({ ok: false, error: 'failed' });
+});
+
+describe('try_item', () => {
+  const closet = () => JSON.parse(wardrobeStore.get('orca.closet.v1') ?? 'null')?.state;
+
+  it('puts a piece on and answers with what she now wears', () => {
+    const { result, note, body } = call('try_item', { item: 'mini handbag' });
+    expect(result.is_error).toBeUndefined();
+    expect(body).toEqual({ ok: true, item: 'Mini handbag', changed: true, wearing: ['Ruffle dress', 'Platform heels', 'Mini handbag', 'Scorpio pendant', 'Side ponytail'] });
+    expect(note).toBe('Put on Mini handbag');
+    expect(closet().current.bag).toEqual({ item: 'builtin/mini-handbag', variant: 'default' });
+  });
+
+  it('says nothing changed when she already wears it, and shows no chat line', () => {
+    const { body, note } = call('try_item', { item: 'Ruffle dress' });
+    expect(body).toMatchObject({ ok: true, item: 'Ruffle dress', changed: false, detail: expect.stringMatching(/already wearing/) });
+    expect(note).toBeNull();
+    expect(closet()).toBeUndefined();
+  });
+
+  it('answers an unknown piece with an error result listing the names she could pick, never a throw', () => {
+    const { result, body, note } = call('try_item', { item: 'Pink cardigan' });
+    expect(result.is_error).toBe(true);
+    expect(note).toBeNull();
+    expect(body).toMatchObject({ ok: false, error: 'not-found', items: expect.arrayContaining(['Mini handbag', 'Platform heels']) });
+    expect(JSON.stringify(body)).not.toMatch(/builtin\//);
+    expect(closet()).toBeUndefined();
+  });
+
+  it('lists the pieces a phrase matches, and the milestone that opens a locked one', () => {
+    expect(call('try_item', { item: 'star' }).body).toMatchObject({ ok: false, error: 'ambiguous', candidates: ['Star cuffs', 'Star halo'] });
+    const locked = call('try_item', { item: 'Gold hoops' });
+    expect(locked.result.is_error).toBe(true);
+    expect(locked.body).toMatchObject({ ok: false, error: 'locked', item: 'Gold hoops', milestone: 'Stylist' });
+  });
+
+  it('is not run for input that does not match the schema', () => {
+    expect(call('try_item', { item: 3 }).result.is_error).toBe(true);
+    expect(call('try_item', {}).body).toEqual({ INVALID_JSON: '{}' });
+    expect(call('try_item', { item: 'Mini handbag', colour: 'red' }).result.is_error).toBe(true);
+    expect(wardrobeStore.size).toBe(0);
+  });
+});
+
+describe('wear_saved_outfit', () => {
+  const saved = [
+    { id: 'a1', name: 'Picnic', outfit: { ...DEFAULT_OUTFIT, bag: { item: 'builtin/mini-handbag', variant: 'default' } }, createdAt: 1 },
+    { id: 'b2', name: 'Gala', outfit: { ...DEFAULT_OUTFIT, shoes: { item: 'builtin/stand-in-shoes', variant: 'plum' } }, createdAt: 2 },
+  ];
+  beforeEach(() => {
+    wardrobeStore.set('orca.closet.v1', JSON.stringify({ state: { current: DEFAULT_OUTFIT, history: [], future: [], saved, collections: [], favourites: [] }, version: 1 }));
+  });
+
+  it('wears a saved outfit by name and answers with what she now wears', () => {
+    const { result, note, body } = call('wear_saved_outfit', { outfit: 'picnic' });
+    expect(result.is_error).toBeUndefined();
+    expect(body).toEqual({ ok: true, outfit: 'Picnic', changed: true, wearing: ['Ruffle dress', 'Platform heels', 'Mini handbag', 'Scorpio pendant', 'Side ponytail'] });
+    expect(note).toBe('Wearing your Picnic outfit');
+    expect(JSON.parse(wardrobeStore.get('orca.closet.v1')!).state.current.bag.item).toBe('builtin/mini-handbag');
+  });
+
+  it('answers a missing outfit with an error result listing their saved outfits, and changes nothing', () => {
+    const before = wardrobeStore.get('orca.closet.v1');
+    const { result, body, note } = call('wear_saved_outfit', { outfit: 'Wedding' });
+    expect(result.is_error).toBe(true);
+    expect(note).toBeNull();
+    expect(body).toMatchObject({ ok: false, error: 'not-found', outfits: ['Picnic', 'Gala'] });
+    expect(JSON.stringify(body)).not.toMatch(/a1|b2|builtin\//);
+    expect(wardrobeStore.get('orca.closet.v1')).toBe(before);
+  });
+
+  it('is not run for input that does not match the schema', () => {
+    expect(call('wear_saved_outfit', { outfit: ['Picnic'] }).result.is_error).toBe(true);
+    expect(call('wear_saved_outfit', { name: 'Picnic' }).body).toEqual({ INVALID_JSON: '{"name":"Picnic"}' });
+  });
 });

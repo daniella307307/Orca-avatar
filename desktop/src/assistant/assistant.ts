@@ -14,6 +14,7 @@ import {
 import { displayName, displayTwinName, parseProfile, PROFILE_KEY } from '../../../src/me/model';
 import { MODE_LABELS } from '../../../src/context/model';
 import { DREAMS_KEY } from '../../../src/modules/dreams/model';
+import type { WardrobeItem } from '../../../src/wardrobe/types';
 import type { AppCategoryReader } from '../context/appCategory';
 import type { Context } from '../context/context';
 import type { MemoryService } from '../context/memory';
@@ -28,6 +29,7 @@ import type { ConversationTable } from './history';
 import type { Names, Prefix, TurnMode } from './prompt';
 import type { Provider } from './provider';
 import type { ToolDeps } from './tools';
+import { createWardrobeEditor } from './wardrobe';
 
 const KEYS = { model: 'shell.assistant.model', retention: 'shell.assistant.retention-days' } as const;
 
@@ -66,6 +68,8 @@ export interface AssistantDeps {
   readonly share: Pick<VscodeShare, 'pending' | 'take' | 'restore'>;
   readonly focus: Focus;
   readonly memory: MemoryService;
+  /** The wardrobe's catalogue as this build has it, private items included. Her wardrobe tools name pieces from it. */
+  readonly wardrobeItems: readonly WardrobeItem[];
   /** Main's write of a shared value, to every window. */
   readonly update: (key: string, value: string) => void;
   /** A dream came true: her celebration and a history entry. */
@@ -132,6 +136,7 @@ export function createAssistant(deps: AssistantDeps): Assistant {
     tools: {
       reminders: deps.reminders,
       dreams: createDreamsEditor({ read: () => kv.get(DREAMS_KEY), write: (v) => deps.update(DREAMS_KEY, v), celebrate: deps.celebrate, newId: randomUUID, clock }),
+      wardrobe: createWardrobeEditor({ items: deps.wardrobeItems, read: (key) => kv.get(key), write: deps.update }),
       openWorld: deps.openWorld,
       context: { setMode: (mode) => deps.context.setMode(mode, 'tool') },
       focus: {

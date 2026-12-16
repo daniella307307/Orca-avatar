@@ -100,8 +100,10 @@ describe('the focus session in the context note', () => {
 });
 
 describe('the persona', () => {
-  it('is version 6, which adds the focus tools, the app category line and text from VS Code', () => {
-    expect(PERSONA.version).toBe('6');
+  it('is version 7, which adds the wardrobe tools to the focus tools, the app category line and text from VS Code', () => {
+    expect(PERSONA.version).toBe('7');
+    expect(PERSONA.text).toContain('try_item');
+    expect(PERSONA.text).toContain('wear_saved_outfit');
     expect(PERSONA.text).toContain('start_focus');
     expect(PERSONA.text).toContain('end_focus');
     expect(PERSONA.text).toContain('The app in front of them');

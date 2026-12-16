@@ -187,6 +187,25 @@ test('"Show me my room" opens the world window on her room, and its Chat tab hol
   expect(await lines(world)).toEqual(await lines(her));
 });
 
+test('"Try on Mini handbag" puts the handbag on her in the world window and on the companion', async () => {
+  test.setTimeout(240_000);
+  profile = createProfile();
+  shell = await launchShell({ profile, env: scripted });
+  const her = await expand(shell.app);
+  const world = await worldPage(shell.app);
+  await world.goto('app://orca/muse', { waitUntil: 'domcontentloaded' });
+  const worn = (page: Page) => page.evaluate(() => document.documentElement.dataset['wardrobeItems'] ?? '');
+  await expect.poll(() => worn(world), { timeout: 60_000 }).not.toBe('');
+  expect(await worn(world)).not.toContain('builtin/mini-handbag');
+  expect(await worn(her)).not.toContain('builtin/mini-handbag');
+
+  await say(her, 'Try on Mini handbag', 'Wearing it.');
+  expect(await lines(her)).toEqual(['Try on Mini handbag', 'Okay.', 'Put on Mini handbag', 'Wearing it.']);
+  await expect.poll(() => worn(world)).toContain('builtin/mini-handbag');
+  await expect.poll(() => worn(her)).toContain('builtin/mini-handbag');
+  await expect(world.getByRole('list', { name: 'Pieces', exact: true }).getByRole('button', { name: 'Mini handbag', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('retention deletes an old conversation when the machine wakes, with no chat', async () => {
   profile = createProfile();
   shell = await launchShell({ profile });

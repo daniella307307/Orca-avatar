@@ -7,6 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { loadConfig } from '@anthropic-ai/sdk/lib/credentials';
 import { NO_MODE } from '../../../src/context/model';
+import { BUILTIN_ITEMS } from '../../../src/wardrobe/builtins';
 import type { ChatEvent } from '../../../src/platform/contract';
 import { createReminders } from '../reminders/scheduler';
 import { openDatabase } from '../state/db';
@@ -15,6 +16,7 @@ import { createDreamsEditor } from './dreams';
 import { createEngine } from './engine';
 import type { TurnStats } from './history';
 import { frozenPrefix, PERSONA } from './prompt';
+import { createWardrobeEditor } from './wardrobe';
 
 const TURNS = ['Hi! In one short sentence, who are you?', 'What day is it for me today? One short sentence.'];
 
@@ -49,6 +51,7 @@ async function main(): Promise<number> {
     tools: {
       reminders,
       dreams: createDreamsEditor({ read: () => dreams, write: (v) => (dreams = v), celebrate: () => {}, newId: () => crypto.randomUUID(), clock: Date.now }),
+      wardrobe: createWardrobeEditor({ items: BUILTIN_ITEMS, read: () => null, write: () => {} }),
       openWorld: (route) => console.log(`(she asked to open ${route})`),
       context: { setMode: (mode) => ({ ok: true, state: mode === null ? NO_MODE : { mode, since: Date.now() } }) },
       focus: { start: () => undefined, end: () => ({ ended: false }) },

@@ -1,6 +1,6 @@
 import { getItem } from './registry';
 import type { ItemLookup } from './resolver';
-import type { Collection, SavedOutfit } from './closet';
+import type { Collection, SavedOutfit } from './closetData';
 import type { Outfit } from './types';
 
 /** One side of a compare: what she wears right now, or a saved outfit. */

@@ -7,6 +7,7 @@ import { MODULE_NAMES } from '../../src/app/modules';
 import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
 import { EXTENSIONS_KEY, NO_EXTENSIONS, type ExtensionStatus } from '../../src/context/extensions';
 import { PAUSE_NAMES, PAUSE_SCOPES, describePause, PAUSE_FIELDS } from '../../src/context/privacy';
+import { getItems } from '../../src/wardrobe/registry';
 import { createAppCategory, parseHoldMs, systemWatch } from './context/appCategory';
 import { createContext } from './context/context';
 import { createVscodeShare, shareDir } from './context/vscodeShare';
@@ -218,6 +219,7 @@ if (!app.requestSingleInstanceLock()) {
       share: vscodeShare,
       focus,
       memory,
+      wardrobeItems: getItems(),
       update: (key, value) => hub.update(key, value),
       celebrate: () => hub.raise({ type: 'task.completed' }),
       emit: (event) => {

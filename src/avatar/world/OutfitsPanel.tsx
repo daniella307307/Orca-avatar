@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useCloset, type Collection, type SavedOutfit } from '../../wardrobe/closet';
+import { useCloset } from '../../wardrobe/closet';
+import type { Collection, SavedOutfit } from '../../wardrobe/closetData';
 import type { LookRef } from '../../wardrobe/looks';
 import { getItem } from '../../wardrobe/registry';
 import { SLOTS, type Outfit } from '../../wardrobe/types';

@@ -1,6 +1,8 @@
 import { useMusePreferences } from '../avatar/customization/preferences';
-import { HISTORY_CAP, outfitFromLegacyLook, parseCloset, useCloset } from './closet';
-import { DEFAULT_OUTFIT } from './registry';
+import { useCloset } from './closet';
+import { DEFAULT_OUTFIT } from './builtins';
+import { HISTORY_CAP, outfitFromLegacyLook, parseCloset } from './closetData';
+import { getItem } from './registry';
 
 const closet = () => useCloset.getState();
 const LEGACY_DEFAULT = { outfitColor: '#6d1a30', jewelry: ['scorpio-pendant'], accessory: 'none' };
@@ -101,6 +103,19 @@ describe('saved outfits and collections', () => {
     expect(closet().saved[0]?.name).toBe('Look 1');
   });
 
+  it('never gives a new outfit or collection the name of one that is left', () => {
+    closet().saveOutfit('');
+    closet().saveOutfit('');
+    closet().deleteOutfit(closet().saved[0]!.id);
+    closet().saveOutfit('');
+    expect(closet().saved.map((o) => o.name)).toEqual(['Look 2', 'Look 3']);
+    const first = closet().createCollection('');
+    closet().createCollection('');
+    closet().deleteCollection(first);
+    closet().createCollection('');
+    expect(closet().collections.map((c) => c.name)).toEqual(['Collection 2', 'Collection 3']);
+  });
+
   it('builds collections of saved outfits without duplicates or strangers', () => {
     const a = closet().saveOutfit('A');
     const b = closet().saveOutfit('B');
@@ -136,12 +151,12 @@ describe('persistence and migration', () => {
     closet().addToCollection(closet().collections[0]?.id ?? '', id);
     closet().toggleFavourite('builtin/star-halo');
     const { current, history, future, saved, collections, favourites } = closet();
-    const back = parseCloset(JSON.parse(JSON.stringify({ current, history, future, saved, collections, favourites })), null);
+    const back = parseCloset(JSON.parse(JSON.stringify({ current, history, future, saved, collections, favourites })), null, getItem);
     expect(back).toEqual({ current, history, future, saved, collections, favourites });
   });
 
   it('first run keeps the look she had before the closet existed', () => {
-    const { current } = parseCloset(undefined, { outfitColor: '#c3a8f0', jewelry: ['gold-hoops', 'star-cuffs'], accessory: 'handbag' });
+    const { current } = parseCloset(undefined, { outfitColor: '#c3a8f0', jewelry: ['gold-hoops', 'star-cuffs'], accessory: 'handbag' }, getItem);
     expect(current.dress).toEqual({ item: 'builtin/stand-in-dress', variant: 'lavender' });
     expect(current.shoes).toEqual({ item: 'builtin/stand-in-shoes', variant: 'lavender' });
     expect(current.earrings?.item).toBe('builtin/gold-hoops');
@@ -153,19 +168,19 @@ describe('persistence and migration', () => {
   });
 
   it('the default legacy look, or none at all, is exactly the default outfit', () => {
-    expect(outfitFromLegacyLook(LEGACY_DEFAULT)).toEqual(DEFAULT_OUTFIT);
-    expect(parseCloset(undefined, null).current).toEqual(DEFAULT_OUTFIT);
+    expect(outfitFromLegacyLook(LEGACY_DEFAULT, getItem)).toEqual(DEFAULT_OUTFIT);
+    expect(parseCloset(undefined, null, getItem).current).toEqual(DEFAULT_OUTFIT);
   });
 
   it('maps sunglasses and the halo, and falls back to burgundy for a strange colour', () => {
-    const sun = outfitFromLegacyLook({ ...LEGACY_DEFAULT, accessory: 'sunglasses', outfitColor: '#123456' });
+    const sun = outfitFromLegacyLook({ ...LEGACY_DEFAULT, accessory: 'sunglasses', outfitColor: '#123456' }, getItem);
     expect(sun.eyewear?.item).toBe('builtin/cat-eye-sunglasses');
     expect(sun.dress?.variant).toBe('burgundy');
-    expect(outfitFromLegacyLook({ ...LEGACY_DEFAULT, accessory: 'star-halo' })['hair-accessory']?.item).toBe('builtin/star-halo');
+    expect(outfitFromLegacyLook({ ...LEGACY_DEFAULT, accessory: 'star-halo' }, getItem)['hair-accessory']?.item).toBe('builtin/star-halo');
   });
 
   it('reads the v0 shape that held only `current`', () => {
-    const back = parseCloset({ current: { ...DEFAULT_OUTFIT, bag: { item: 'builtin/mini-handbag', variant: 'default' } } }, null);
+    const back = parseCloset({ current: { ...DEFAULT_OUTFIT, bag: { item: 'builtin/mini-handbag', variant: 'default' } } }, null, getItem);
     expect(back.current.bag).toBeDefined();
     expect(back.saved).toEqual([]);
   });
@@ -180,6 +195,7 @@ describe('persistence and migration', () => {
         favourites: ['builtin/star-halo', 'NOT AN ID', 4, 'builtin/star-halo'],
       },
       null,
+      getItem,
     );
     expect(Object.keys(back.current).sort()).toEqual(['base', 'hair']);
     expect(back.history.every((o) => o.base && o.hair)).toBe(true);
@@ -201,7 +217,7 @@ describe('persistence and migration', () => {
 
   it('survives total garbage', () => {
     for (const junk of [null, 5, 'x', [], { saved: 'no', collections: 3, history: {} }]) {
-      expect(parseCloset(junk, null).current.base).toBeDefined();
+      expect(parseCloset(junk, null, getItem).current.base).toBeDefined();
     }
   });
 });

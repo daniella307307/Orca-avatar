@@ -1,5 +1,6 @@
 import { parseItem } from './parse';
-import { BUILTIN_ITEMS, DEFAULT_OUTFIT, getItem } from './registry';
+import { BUILTIN_ITEMS, DEFAULT_OUTFIT } from './builtins';
+import { getItem } from './registry';
 
 const valid = {
   id: 'test/plain-tee',

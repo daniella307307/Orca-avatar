@@ -1,5 +1,5 @@
 import { availableCategories, canRemove, filterItems, itemGlyph, NO_FILTER, slotLabel } from './browse';
-import { BUILTIN_ITEMS } from './registry';
+import { BUILTIN_ITEMS } from './builtins';
 import { CATEGORIES } from './types';
 
 const items = BUILTIN_ITEMS;

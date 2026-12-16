@@ -12,6 +12,7 @@ import { createContext, type Context } from '../context/context';
 import type { ChatEvent, ChatSnapshot, WorldRoute } from '../../../src/platform/contract';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
+import { BUILTIN_ITEMS } from '../../../src/wardrobe/builtins';
 import { createDreamsEditor } from './dreams';
 import { createEngine, IDLE_GAP_MS, MAX_ROUNDS, type ConversationEngine } from './engine';
 import type { ConversationTable } from './history';
@@ -20,6 +21,7 @@ import { frozenPrefix, PERSONA, type NoteContext, type Prefix, type TurnMode } f
 import { ProviderError } from './provider';
 import { createScriptedProvider, text, thinking, toolUse, type Script, type ScriptedProvider, type ScriptedReply } from './scripted';
 import { localIso } from './time';
+import { createWardrobeEditor } from './wardrobe';
 
 type Param = Anthropic.Beta.BetaMessageParam;
 type Sent = { system: unknown; tools: unknown; messages: Param[] };
@@ -70,6 +72,7 @@ function boot(script: Script | null, table: ConversationTable = db.conversations
     notes: () => ({ mode: modeNote, app: null, guessMood: guessing, memory: memory.note(), focus: focusNote }),
     tools: {
       reminders,
+      wardrobe: createWardrobeEditor({ items: BUILTIN_ITEMS, read: () => null, write: () => {} }),
       dreams: createDreamsEditor({ read: () => dreams, write: (v) => (dreams = v), celebrate: () => {}, newId: () => `d${++ids}`, clock: () => now }),
       openWorld: (route) => opened.push(route),
       context: { setMode: (mode) => ({ ok: true, state: mode === null ? NO_MODE : { mode, since: now } }) },

@@ -6,12 +6,14 @@ import { FOCUS_MINUTES, parseFocusInput } from '../../../src/focus/model';
 import type { MemoryService } from '../context/memory';
 import type { DreamsEditor } from './dreams';
 import { localIso, parseInstant, shortTime } from './time';
+import type { WardrobeEditor } from './wardrobe';
 
-/** What her tools act on. Main gives the real reminders, dreams and world; tests give fakes. */
+/** What her tools act on. Main gives the real reminders, dreams, wardrobe and world; tests give fakes. */
 export interface ToolDeps {
   /** The 4c reminders module: `add` runs the same checks as the inbox form. */
   readonly reminders: { add(raw: unknown): AddReminderResult; list(): readonly Reminder[] };
   readonly dreams: DreamsEditor;
+  readonly wardrobe: WardrobeEditor;
   readonly openWorld: (route: WorldRoute) => void;
   readonly context: { setMode(mode: Mode | null): SetModeResult };
   /** A timer you asked for, like reminders: it works while context is paused. */
@@ -312,12 +314,81 @@ const forget = defineTool(
   },
 );
 
+const TRY_PROBLEMS = {
+  'not-found': 'No piece in the wardrobe has that name. `items` lists every piece you could put on; offer a few, or ask which one they meant.',
+  ambiguous: 'More than one piece matches; `candidates` lists them. Ask which one.',
+  locked: 'That piece is still locked. `milestone` is the milestone that opens it. Tell them, and offer something else.',
+} as const;
+
+const tryItem = defineTool(
+  {
+    name: 'try_item',
+    description:
+      'Put one piece of clothing from your wardrobe on you, so they see it in the world and on your companion. Call this when the person asks you to try something on or wear it, or says yes when you offer. ' +
+      'Name the piece as it is called in the wardrobe, or enough of it to pick out one. If none matches, the result lists every piece you could pick; if several match, it lists them, so ask which one. ' +
+      'There is no separate trying on: the piece is worn at once, in its first colour, and replaces what clashes with it (a top replaces a dress). The result says what you now wear. They can take it back with Undo in the wardrobe.',
+    input_schema: {
+      type: 'object',
+      properties: { item: { type: 'string', description: 'The piece as it is named in the wardrobe, such as "Mini handbag", or a distinctive part of its name.' } },
+      required: ['item'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['item']);
+    return t === null ? null : { item: t };
+  },
+  (input, { wardrobe }) => {
+    const result = wardrobe.tryItem(input.item);
+    if (result.ok) {
+      const content = { ok: true, item: result.item, changed: result.changed, wearing: result.wearing, ...(result.changed ? {} : { detail: 'You were already wearing it, so nothing changed.' }) };
+      return ok(content, result.changed ? `Put on ${result.item}` : null);
+    }
+    const named = result.error === 'not-found' ? { items: result.items } : result.error === 'ambiguous' ? { candidates: result.candidates } : { item: result.item, milestone: result.milestone };
+    return failed({ ok: false, error: result.error, detail: TRY_PROBLEMS[result.error], ...named });
+  },
+);
+
+const WEAR_PROBLEMS = {
+  'not-found': 'No saved outfit has that name. `outfits` lists their saved outfits (it may be empty); offer a few, or ask which one they meant.',
+  ambiguous: 'More than one saved outfit matches; `candidates` lists them. Ask which one.',
+} as const;
+
+const wearSavedOutfit = defineTool(
+  {
+    name: 'wear_saved_outfit',
+    description:
+      'Wear one of the outfits they saved in the wardrobe, so they see it in the world and on your companion. Call this when the person asks you to wear a saved outfit by name, or says yes when you offer. ' +
+      'Name the outfit as they saved it, or enough of it to pick out one. If none matches, the result lists their saved outfits; if several match, it lists them, so ask which one. ' +
+      'It replaces everything you wear now, and the result says what you now wear. They can take it back with Undo in the wardrobe.',
+    input_schema: {
+      type: 'object',
+      properties: { outfit: { type: 'string', description: 'The saved outfit as it is named in the wardrobe, or a distinctive part of its name.' } },
+      required: ['outfit'],
+      additionalProperties: false,
+    },
+  },
+  (r) => {
+    const t = text(r['outfit']);
+    return t === null ? null : { outfit: t };
+  },
+  (input, { wardrobe }) => {
+    const result = wardrobe.wearSaved(input.outfit);
+    if (result.ok) {
+      const content = { ok: true, outfit: result.outfit, changed: result.changed, wearing: result.wearing, ...(result.changed ? {} : { detail: 'You were already wearing it, so nothing changed.' }) };
+      return ok(content, result.changed ? `Wearing your ${result.outfit} outfit` : null);
+    }
+    const named = result.error === 'not-found' ? { outfits: result.outfits } : { candidates: result.candidates };
+    return failed({ ok: false, error: result.error, detail: WEAR_PROBLEMS[result.error], ...named });
+  },
+);
+
 /**
  * Every tool she has, in a fixed order. The whole set is declared from a conversation's first
  * request: adding or reordering one would change the prefix that preserved thinking and the prompt
  * cache depend on, which starts a new conversation (the prefix hash changes).
  */
-const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream, setMode, remember, forget, startFocus, endFocus];
+const TOOLS: readonly Tool[] = [addReminder, listReminders, openWorld, addDream, completeDream, setMode, remember, forget, startFocus, endFocus, tryItem, wearSavedOutfit];
 
 export const TOOL_DEFINITIONS: readonly Anthropic.Beta.BetaTool[] = TOOLS.map((t) => t.definition);
 

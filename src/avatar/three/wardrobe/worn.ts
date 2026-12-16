@@ -1,4 +1,5 @@
-import { getItem, DEFAULT_OUTFIT } from '../../../wardrobe/registry';
+import { DEFAULT_OUTFIT } from '../../../wardrobe/builtins';
+import { getItem } from '../../../wardrobe/registry';
 import { REQUIRED_SLOTS, SLOTS, type BodyRegion, type Outfit, type Variant, type WardrobeItem } from '../../../wardrobe/types';
 
 /** One worn item with its variant resolved. */
