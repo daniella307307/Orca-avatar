@@ -73,6 +73,18 @@ test('every route renders under the CSP without violations', async () => {
   }
 });
 
+test('the sidebar reaches the desktop pages, so voice can be turned on without the tray', async () => {
+  shell = await launchShell();
+  const page = await worldPage(shell.app);
+  await openRoute(page, '/');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  for (const [name, heading] of [['Focus', /Focus/], ['Memory', /remembers/], ['Privacy', /Privacy/], ['Voice', /Talk to her/]] as const) {
+    await nav.getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+  }
+  await expect(page.getByRole('switch', { name: /^Voice is/ })).toBeVisible();
+});
+
 /** Both windows must hold to the same isolation rules. Each test runs on a fresh launch. */
 const pages = [
   { name: 'world', route: '/', open: worldPage },

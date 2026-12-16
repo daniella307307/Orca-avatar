@@ -11,6 +11,17 @@ import { useCompanionShown } from '../platform/useCompanionShown';
 import { moduleForPath, MODULES } from './modules';
 import s from './AppShell.module.css';
 
+/** Desktop-only pages. They are settings, not places, so they stay out of MODULES and the activity timeline. */
+const DESKTOP_PAGES = [
+  { path: '/voice', label: 'Voice', icon: '🎙️' },
+  { path: '/focus', label: 'Focus', icon: '⏳' },
+  { path: '/memory', label: 'Memory', icon: '🧠' },
+  { path: '/privacy', label: 'Privacy', icon: '🔒' },
+] as const;
+
+const world = MODULES.find((m) => m.id === 'muse')!;
+const places = MODULES.filter((m) => m !== world);
+
 function useRouteActivity() {
   const { pathname } = useLocation();
   const module = moduleForPath(pathname)?.id;
@@ -32,20 +43,27 @@ export function AppShell() {
           <span className={s.brandMark} aria-hidden>✦</span>
           <span className={s.brandText}>{name ? `${name}’s ORCA` : 'ORCA ✦ you'}</span>
         </div>
-        {MODULES.map((m) => (
-          <NavLink key={m.id} to={m.path} end={m.path === '/'} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''} ${m.id === 'muse' ? s.museLink : ''}`}>
+        {places.map((m) => (
+          <NavLink key={m.id} to={m.path} end={m.path === '/'} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
             <span className={s.icon} aria-hidden>{m.icon}</span>
-            {m.id === 'muse' ? (
-              <span className={s.linkText}>
-                {twinName}
-                <span className={s.suffix}>’s world</span>
-              </span>
-            ) : (
-              m.label
-            )}
+            {m.label}
             {m.id === 'inbox' && unread > 0 && <span className={s.badge} aria-label={`${unread} unread`}>{unread}</span>}
           </NavLink>
         ))}
+        {platform.kind === 'desktop' &&
+          DESKTOP_PAGES.map((p) => (
+            <NavLink key={p.path} to={p.path} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
+              <span className={s.icon} aria-hidden>{p.icon}</span>
+              {p.label}
+            </NavLink>
+          ))}
+        <NavLink to={world.path} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''} ${s.museLink}`}>
+          <span className={s.icon} aria-hidden>{world.icon}</span>
+          <span className={s.linkText}>
+            {twinName}
+            <span className={s.suffix}>’s world</span>
+          </span>
+        </NavLink>
       </nav>
       <main className={s.main}>
         {platform.kind === 'desktop' && <FocusLine link={platform.desktop.focus} tone="page" className={focusStyles.shellLine} />}
