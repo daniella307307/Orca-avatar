@@ -11,6 +11,7 @@ import {
   type ChosenMode,
   type ContextEvent,
   type ContextSource,
+  type KnownApp,
   type Mode,
   type ModeState,
 } from '../../../src/context/model';
@@ -47,6 +48,10 @@ export interface Context {
   setMode(mode: Mode | null, source: ContextSource): SetModeResult;
   /** A focus session began or ended. Like a mode change, it is not logged while context is paused. The session itself is not the context's to pause. */
   recordFocus(value: 'start' | 'end', source: ContextSource): void;
+  /** A category held long enough to be worth a line. Like a mode change, it is not logged while context is paused. */
+  recordApp(word: KnownApp): void;
+  /** Text arrived from VS Code: its length in lines, never its content. Not logged while context is paused (the socket refuses it then anyway). */
+  recordShare(lines: number): void;
   log(): readonly ContextEvent[];
   clearLog(): void;
   privacy(): PrivacySettings;
@@ -128,6 +133,12 @@ export function createContext({ kv, publish, say = () => undefined, changed = ()
     clearLog: () => saveLog([]),
     recordFocus(value, source) {
       if (!paused('context')) saveLog(withContextEvent(log, { at: clock(), level: 0, kind: 'focus', value, source }));
+    },
+    recordApp(value) {
+      if (!paused('context')) saveLog(withContextEvent(log, { at: clock(), level: 1, kind: 'app', value, source: 'gnome' }));
+    },
+    recordShare(value) {
+      if (!paused('context')) saveLog(withContextEvent(log, { at: clock(), level: 2, kind: 'share', value, source: 'vscode' }));
     },
     setMode(next, source) {
       if (!settings.modes) return { ok: false, error: 'off' };

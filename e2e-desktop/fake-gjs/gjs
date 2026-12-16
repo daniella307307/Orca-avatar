@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+// The repo's package.json makes this an ES module.
+import fs from 'node:fs';
+
+const file = process.env.FAKE_GJS_STATE;
+if (!file || process.argv[2] !== '-c') {
+  process.stderr.write('fake gjs: only runs the app category watch, with FAKE_GJS_STATE set\n');
+  process.exit(2);
+}
+const state = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+const log = (line) => fs.appendFileSync(`${file}.log`, `${line}\n`);
+
+log('Start');
+if (!state().present) process.exit(1);
+let shown = state().word;
+process.stdout.write(`${shown}\n`);
+const poll = setInterval(() => {
+  const { word, present } = state();
+  if (!present) process.exit(1);
+  if (word !== shown) {
+    shown = word;
+    process.stdout.write(`${word}\n`);
+  }
+}, 50);
+process.stdin.on('end', () => {
+  clearInterval(poll);
+  log('Stop');
+  process.exit(0);
+});
+process.stdin.resume();

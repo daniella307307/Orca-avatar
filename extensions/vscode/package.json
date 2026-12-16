@@ -1,0 +1,34 @@
+{
+  "name": "orca-send-selection",
+  "displayName": "Send selection to ORCA",
+  "description": "Sends the text you have selected, and the editor's language, to ORCA's chat on this computer. Nothing goes to Claude until you press Send in ORCA.",
+  "version": "0.1.0",
+  "publisher": "orca",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "extensionKind": ["ui"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [{ "command": "orcaSend.sendSelection", "title": "Send selection to ORCA" }],
+    "menus": {
+      "editor/context": [{ "command": "orcaSend.sendSelection", "when": "editorHasSelection", "group": "9_cutcopypaste@99" }],
+      "commandPalette": [{ "command": "orcaSend.sendSelection" }]
+    },
+    "configuration": {
+      "title": "Send selection to ORCA",
+      "properties": {
+        "orcaSend.socketPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Path of ORCA's socket. Leave empty to use `$XDG_RUNTIME_DIR/orca/vscode.sock`, where ORCA puts it. Only your user settings on this computer can change this, so no workspace, remote window or dev container can point your selection somewhere else."
+        }
+      }
+    }
+  }
+}

@@ -311,3 +311,38 @@
     animation: none;
   }
 }
+
+/* Text handed over from VS Code, waiting for Send. */
+.attachment {
+  display: grid;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--muse-gold);
+  background: rgba(0, 0, 0, 0.25);
+}
+.attachmentTitle {
+  margin: 0;
+  font-weight: 800;
+}
+.preview {
+  margin: 0;
+  max-height: 110px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  font: 500 12px/1.4 ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.attachmentNote {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.attachmentActions {
+  display: flex;
+  gap: 8px;
+}

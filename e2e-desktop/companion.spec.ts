@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { companionPage, createProfile, launchShell, worldCount, worldPage, type Launched, type Profile } from './launch';
+import { companionPage, createProfile, launchShell, runSecondInstance, worldCount, worldPage, type Launched, type Profile } from './launch';
 import { clickTrayEntry, readTrayMenu } from './tray';
 
 let shell: Launched | undefined;
@@ -42,14 +42,6 @@ async function watchStates(page: Page, ms: number): Promise<string[]> {
   }
   return [...seen];
 }
-
-const runSecondInstance = (l: Launched, ...extra: string[]): Promise<number | null> =>
-  new Promise((resolve, reject) => {
-    const { command, args, env } = l.secondInstance(...extra);
-    const child = spawn(command, args, { env, stdio: 'ignore' });
-    const timer = setTimeout(() => (child.kill('SIGTERM'), reject(new Error('second instance did not exit'))), 30_000);
-    child.on('exit', (code) => (clearTimeout(timer), resolve(code)));
-  });
 
 async function trayEntry(app: ElectronApplication, label: string) {
   const pid = mainPid(app);

@@ -26,7 +26,7 @@ describe('isPaused', () => {
 });
 
 describe('parsePrivacy', () => {
-  const MOST_PRIVATE = { modes: false, contextPause: { until: 'resumed' }, recording: false, recordingPause: { until: 'resumed' }, memoryPause: { until: 'resumed' }, guessMood: false, unreadable: true };
+  const MOST_PRIVATE = { modes: false, contextPause: { until: 'resumed' }, recording: false, recordingPause: { until: 'resumed' }, memoryPause: { until: 'resumed' }, guessMood: false, appCategory: false, vscode: false, unreadable: true };
 
   it('gives the defaults when nothing is stored', () => {
     expect(parsePrivacy(null)).toEqual(DEFAULT_PRIVACY);
@@ -43,9 +43,22 @@ describe('parsePrivacy', () => {
   });
 
   it('reads what main wrote', () => {
-    const stored = { modes: false, contextPause: { until: 5 }, recording: false, recordingPause: { until: 'resumed' }, memoryPause: null, guessMood: false, unreadable: false };
+    const stored = { modes: false, contextPause: { until: 5 }, recording: false, recordingPause: { until: 'resumed' }, memoryPause: null, guessMood: false, appCategory: true, vscode: true, unreadable: false };
     expect(parsePrivacy(JSON.stringify(stored))).toEqual(stored);
     expect(parsePrivacy(JSON.stringify({ ...stored, unreadable: true }))).toEqual({ ...stored, unreadable: true });
+  });
+});
+
+describe('the switches for the two extensions', () => {
+  const before = { modes: true, contextPause: null, recording: true, recordingPause: null, memoryPause: null, guessMood: true, unreadable: false };
+
+  it('start off, including for settings stored before they existed, which are not damaged for lacking them', () => {
+    expect([DEFAULT_PRIVACY.appCategory, DEFAULT_PRIVACY.vscode]).toEqual([false, false]);
+    expect(parsePrivacy(JSON.stringify(before))).toEqual({ ...before, appCategory: false, vscode: false });
+  });
+
+  it('fail closed when damaged', () => {
+    expect(parsePrivacy(JSON.stringify({ ...before, appCategory: 'yes', vscode: 1 }))).toEqual({ ...before, appCategory: false, vscode: false, unreadable: true });
   });
 });
 

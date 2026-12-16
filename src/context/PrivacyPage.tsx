@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { ActivityPanel } from '../avatar/world/ActivityPanel';
 import { MODULE_NAMES } from '../app/modules';
@@ -6,12 +5,13 @@ import { Button, Card } from '../design/ui';
 import p from '../modules/pages.module.css';
 import type { ContextLink } from '../platform/contract';
 import { ContextTabs, PauseControls, Switch } from './controls';
-import { useContextLog, usePrivacy } from './hooks';
+import { useContextLog, useExtensionStatus, usePrivacy } from './hooks';
 import { MODE_LABELS, type ContextEvent, type ContextSource } from './model';
 import { ModeControl } from './ModeControl';
+import { isPaused } from './privacy';
 import s from './Privacy.module.css';
 
-const SOURCES: Readonly<Record<ContextSource, string>> = { tray: 'the tray', companion: 'her chat window', world: 'the world window', tool: 'telling her', notice: 'a notification' };
+const SOURCES: Readonly<Record<ContextSource, string>> = { tray: 'the tray', companion: 'her chat window', world: 'the world window', tool: 'telling her', notice: 'a notification', gnome: 'the GNOME extension', vscode: 'VS Code' };
 
 const time = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -26,14 +26,15 @@ function keyed(log: readonly ContextEvent[]): { readonly key: string; readonly e
 }
 
 const describeEvent = (e: ContextEvent) => {
-  const what = e.kind === 'focus' ? (e.value === 'start' ? 'Focus started' : 'Focus ended') : e.value === null ? 'Mode cleared' : `Mode: ${MODE_LABELS[e.value]}`;
+  if (e.kind === 'share') return `Shared from VS Code: ${e.value} line${e.value === 1 ? '' : 's'}`;
+  const what = e.kind === 'app' ? `App category: ${e.value}` : e.kind === 'focus' ? (e.value === 'start' ? 'Focus started' : 'Focus ended') : e.value === null ? 'Mode cleared' : `Mode: ${MODE_LABELS[e.value]}`;
   return `${what}, from ${SOURCES[e.source]}`;
 };
 
 export default function PrivacyPage({ link }: { link: ContextLink }) {
   const privacy = usePrivacy();
   const log = useContextLog();
-  const level1Reason = useId();
+  const extensions = useExtensionStatus();
   return (
     <div className={p.page}>
       <header className={p.header}>
@@ -57,7 +58,7 @@ export default function PrivacyPage({ link }: { link: ContextLink }) {
             <strong>Stays on this computer:</strong> your diary, dreams, profile and outfits, your chat history, your mode and its log, your memories, the focus session you started, your check-in settings with the count of check-ins she gave today, and the activity timeline below. They are kept in one file that only you can read. Nothing is uploaded to an ORCA server, because there is none. ORCA keeps no totals, streaks or history of focus sessions. The last 20 context events below show when sessions started and ended, until you clear them. Her notes about a running session, and the sessions she started or ended for you, stay with that conversation until it is deleted.
           </li>
           <li>
-            <strong>Goes to Claude, when you send her a message:</strong> the text of the chat, the local time and time zone, her name and yours if you set one, your mode as one word and when you chose it, whether you said each message aloud, whether memory is paused or mood guessing is off, your memories, listed when a conversation starts and again after an Undo, the end of a memory pause, a change to mood guessing or a restart of ORCA, and one line about a focus session you started, saying when it began, how long you set it for and how much time is left or over. It also gets ORCA’s instructions for her, the same for everyone, and whatever her tools read or change for you, such as a reminder or a dream. Nothing else.
+            <strong>Goes to Claude, when you send her a message:</strong> the text of the chat, the local time and time zone, her name and yours if you set one, your mode as one word and when you chose it, the kind of app in front of you as one word (only if you turned that on), text you chose to send from VS Code and its language (only when you press Send), whether you said each message aloud, whether memory is paused or mood guessing is off, your memories, listed when a conversation starts and again after an Undo, the end of a memory pause, a change to mood guessing or a restart of ORCA, and one line about a focus session you started, saying when it began, how long you set it for and how much time is left or over. It also gets ORCA’s instructions for her, the same for everyone, and whatever her tools read or change for you, such as a reminder or a dream. Nothing else.
           </li>
           <li>
             <strong>ORCA never reads:</strong> window titles, what you type or press in other apps, the clipboard, screenshots, or the content of other apps. It does not look at your files. It does not guess how productive you are.
@@ -87,20 +88,61 @@ export default function PrivacyPage({ link }: { link: ContextLink }) {
 
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>Level 1: App category</h2>
-        <Switch label="Tell her the kind of app I am in" checked={false} disabled describedBy={level1Reason} onChange={() => undefined} />
-        <p className={s.muted} id={level1Reason}>
-          Not available yet. It needs a GNOME extension that you would review and install yourself, and it comes in a later version. Nothing like it is running.
+        <p>
+          <strong>What ORCA learns:</strong> one word, <em>code</em>, <em>terminal</em>, <em>browser</em>, <em>documents</em> or <em>other</em>, for the app in front of you. A small GNOME extension that you reviewed and installed yourself works it out from the app’s id and its list of categories, and tells ORCA only the word.
         </p>
+        <p>
+          <strong>What it never reads:</strong> window titles, anything inside a window, what you type, the clipboard or the screen. ORCA never installs the extension and cannot turn it on for you.
+        </p>
+        <p>
+          <strong>When the word goes to Claude:</strong> as one line of her note with each message you send, and nowhere else. That note is saved with the conversation and deleted with it, and the word is never added to the activity timeline. When you turn this off or pause context, she is told no app from your next message, but the words already in your current chat’s notes still go with each later message until you start a new chat. A word that stays for a minute is noted in the log below, without the app’s name.
+        </p>
+        <p className={s.muted}>
+          The extension’s source and how to install it are in <code>extensions/gnome-shell/orca-app-category@orca.app</code>, in ORCA’s source folder. While the extension is enabled, any program you run outside a sandbox can ask it for the same word, whether or not ORCA is running. Apps in a Flatpak or Snap sandbox cannot reach it, unless their sandbox gives them a way out, such as your whole session bus. To stop that entirely, turn the extension off in GNOME’s Extensions app.
+        </p>
+        <Switch label="Tell her the kind of app I am in" checked={privacy.appCategory} onChange={(on) => void link.set('appCategory', on)} />
+        {privacy.appCategory && (
+          <p role="status" className={s.status}>
+            {isPaused(privacy.contextPause, Date.now())
+              ? 'Context is paused, so ORCA is not asking the extension.'
+              : extensions.appCategory === 'running'
+                ? 'The extension is running.'
+                : extensions.appCategory === 'missing'
+                  ? 'The extension is not running. ORCA cannot find it. Install and enable it as its README describes, or turn this off.'
+                  : 'Looking for the extension…'}
+          </p>
+        )}
       </Card>
 
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>Level 2: Things you hand her</h2>
-        <p>Text you paste to her in chat, and later a command in VS Code that sends your selection. She reads only what you give her, when you give it. Nothing is watched.</p>
+        <p>Text you paste to her in chat, and a command in VS Code that sends your selection. She reads only what you give her, when you give it. Nothing is watched.</p>
+        <p>
+          <strong>What is accepted:</strong> the text you select in VS Code and send with its “Send selection to ORCA” command, up to 20,000 characters, with the name of the language and nothing else: no file name, path, folder or other file. It comes from a small VS Code extension that you reviewed and installed yourself, through a private socket that only your user on this computer can open.
+        </p>
+        <p>
+          <strong>What happens to it:</strong> it waits above her chat input as “From VS Code”, with a preview, and you choose Send or Discard. Nothing goes to Claude until you press Send; then it goes with that message, and it is kept with that conversation and deleted with it. ORCA notes in the log below only that something was shared, and how many lines.
+        </p>
+        <p className={s.muted}>
+          The extension’s source and how to install it are in <code>extensions/vscode</code>, in ORCA’s source folder. ORCA listens only while this switch is on, and refuses everything while context is paused.
+        </p>
+        <Switch label="Let VS Code send me text" checked={privacy.vscode} onChange={(on) => void link.set('vscode', on)} />
+        {privacy.vscode && (
+          <p role="status" className={s.status}>
+            {extensions.vscode === 'failed'
+              ? 'ORCA could not open its socket, so VS Code cannot reach it.'
+              : isPaused(privacy.contextPause, Date.now())
+                ? 'Context is paused, so ORCA is refusing text from VS Code.'
+                : extensions.vscode === 'listening'
+                  ? 'Listening for VS Code.'
+                  : 'Opening the socket…'}
+          </p>
+        )}
       </Card>
 
       <Card className={s.card}>
         <h2 className={p.sectionTitle}>Pause context</h2>
-        <p>While paused, ORCA records no context event, and from your next message she is told no mode and nothing about your focus session. The session keeps running and showing. Messages already in your current chat keep the mode and the focus line they were sent with until you start a new chat.</p>
+        <p>While paused, ORCA records no context event, and from your next message she is told no mode, no kind of app and nothing about your focus session. ORCA also refuses text from VS Code and drops any that is waiting. The session keeps running and showing. Messages already in your current chat keep the mode, the kind of app and the focus line they were sent with until you start a new chat.</p>
         <PauseControls scope="context" link={link} name="Context" />
       </Card>
 

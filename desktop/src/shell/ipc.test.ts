@@ -36,6 +36,7 @@ function register(hub: Partial<StateHub>, rest: Partial<IpcDeps> = {}) {
     context: {} as IpcDeps['context'],
     focus: {} as IpcDeps['focus'],
     memory: {} as IpcDeps['memory'],
+    share: {} as IpcDeps['share'],
     openWorld: () => undefined,
     startupGreeting: () => false,
     ...rest,
@@ -86,6 +87,36 @@ describe('chat, as the pages may reach it', () => {
       ['Hi', { spoken: false, from: 'companion' }],
       ['Hello', { spoken: false, from: 'world' }],
     ]);
+  });
+});
+
+describe('text from VS Code, as the pages may reach it', () => {
+  const page = { id: 1 };
+  const calls: string[] = [];
+  const assistant = {
+    send: (text: unknown) => (calls.push(`send ${String(text)}`), { ok: true }),
+    sendWithShare: (text: unknown, _mode: unknown, id: unknown) => (calls.push(`send ${String(text)} with ${String(id)}`), { ok: true }),
+  } as unknown as IpcDeps['assistant'];
+  const share = { pending: () => ({ id: 5 }), discard: (id: unknown) => void calls.push(`discard ${String(id)}`) } as unknown as IpcDeps['share'];
+
+  it('sends a share only with the id the page names, and a plain message otherwise', async () => {
+    calls.length = 0;
+    register({}, { assistant, share, companion: { owns: () => true } as unknown as IpcDeps['companion'] });
+    await invokeFrom('orca:chat-send', page, 'app://orca/', 'Hi');
+    await invokeFrom('orca:chat-send', page, 'app://orca/', 'Hi', 5);
+    await invokeFrom('orca:chat-send', page, 'app://orca/', 'Hi', null);
+    expect(calls).toEqual(['send Hi', 'send Hi with 5', 'send Hi with null']);
+  });
+
+  it('discards only by a whole-number id, and shows the waiting share to a trusted page only', async () => {
+    calls.length = 0;
+    register({}, { share });
+    await invokeFrom('orca:share-discard', page, 'app://orca/', 5);
+    await invokeFrom('orca:share-discard', page, 'app://orca/', '5');
+    await invokeFrom('orca:share-discard', page, 'app://orca/', 5.5);
+    expect(calls).toEqual(['discard 5']);
+    expect(await invokeFrom('orca:share-get', page, 'app://orca/')).toEqual({ id: 5 });
+    await expect(invokeFrom('orca:share-get', page, 'https://evil.example/')).rejects.toThrow(/untrusted/);
   });
 });
 

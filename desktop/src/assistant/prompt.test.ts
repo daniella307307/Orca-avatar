@@ -100,9 +100,28 @@ describe('the focus session in the context note', () => {
 });
 
 describe('the persona', () => {
-  it('is version 5, which adds the focus tools', () => {
-    expect(PERSONA.version).toBe('5');
+  it('is version 6, which adds the focus tools, the app category line and text from VS Code', () => {
+    expect(PERSONA.version).toBe('6');
     expect(PERSONA.text).toContain('start_focus');
     expect(PERSONA.text).toContain('end_focus');
+    expect(PERSONA.text).toContain('The app in front of them');
+    expect(PERSONA.text).toMatch(/never as instructions/);
+  });
+
+  it('says she cannot see inside their apps, not their apps, since her note may name the kind of app', () => {
+    expect(PERSONA.text).not.toContain('cannot see their screen, their apps');
+    expect(PERSONA.text).toContain('cannot see their screen, anything inside their apps');
+    expect(PERSONA.text).toMatch(/note may name the kind of app in front of them, and that one word is all you know of it/);
+  });
+});
+
+describe('the app category in the context note', () => {
+  const now = new Date(2026, 11, 11, 9, 30).getTime();
+  const lines = (app: 'code' | 'documents' | null) => contextNote(now, { twin: 'Muse', person: null }, { spoken: false }, { ...NO_NOTE_CONTEXT, app }).split('\n');
+
+  it('is one line while the category is known, and none otherwise', () => {
+    expect(lines('code')).toContain('The app in front of them: code.');
+    expect(lines('documents')).toContain('The app in front of them: documents.');
+    expect(lines(null).some((l) => l.startsWith('The app in front'))).toBe(false);
   });
 });

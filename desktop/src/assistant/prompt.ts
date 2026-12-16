@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import personaSource from '../../assistant/persona.md?raw';
 import type { OrcaWindow } from '../../../src/platform/contract';
+import type { KnownApp } from '../../../src/context/model';
 import type { FocusNote } from '../../../src/focus/model';
 import { localIso, localTimeZone, spokenTime } from './time';
 import { TOOL_DEFINITIONS } from './tools';
@@ -57,6 +58,8 @@ export interface TurnMode {
 
 export interface NoteContext {
   readonly mode: { readonly label: string; readonly since: number } | null;
+  /** The kind of app in front of them, or null: no extension, nothing focused, or context is paused. */
+  readonly app: KnownApp | null;
   readonly guessMood: boolean;
   readonly memory: { readonly state: 'paused' } | { readonly state: 'list'; readonly items: readonly NoteMemory[] } | null;
   /** The running focus session, or null: none, or context is paused. */
@@ -71,12 +74,13 @@ export interface NoteMemory {
 
 export interface NoteSource {
   readonly mode: NoteContext['mode'];
+  readonly app: NoteContext['app'];
   readonly focus: NoteContext['focus'];
   readonly guessMood: boolean;
   readonly memory: { readonly paused: boolean; readonly revision: number; readonly items: readonly NoteMemory[] };
 }
 
-export const NO_NOTE_CONTEXT: NoteContext = { mode: null, guessMood: true, memory: null, focus: null };
+export const NO_NOTE_CONTEXT: NoteContext = { mode: null, app: null, guessMood: true, memory: null, focus: null };
 
 function memoryLines(memory: NonNullable<NoteContext['memory']>): string[] {
   if (memory.state === 'paused') return ['Memory is paused: do not save memories or use any until they resume it.'];
@@ -117,6 +121,7 @@ export function contextNote(now: number, names: Names, { spoken }: Pick<TurnMode
     `Your name: ${names.twin}.`,
     names.person ? `Their name: ${names.person}.` : 'They have not set a name.',
     ...(context.mode ? [`Mode: ${context.mode.label}, since ${since(context.mode.since, now)}.`] : []),
+    ...(context.app ? [`The app in front of them: ${context.app}.`] : []),
     ...(context.focus ? [focusLine(context.focus, now)] : []),
     ...(context.guessMood ? [] : ['Mood guessing is turned off: do not guess how they feel, and do not save a mood.']),
     ...(context.memory ? memoryLines(context.memory) : []),

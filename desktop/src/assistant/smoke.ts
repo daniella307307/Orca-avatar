@@ -45,7 +45,7 @@ async function main(): Promise<number> {
     model: () => model,
     provider: () => provider,
     names: () => ({ twin: 'Muse', person: null }),
-    notes: () => ({ mode: null, focus: null, guessMood: true, memory: { paused: false, revision: 0, items: [] } }),
+    notes: () => ({ mode: null, app: null, focus: null, guessMood: true, memory: { paused: false, revision: 0, items: [] } }),
     tools: {
       reminders,
       dreams: createDreamsEditor({ read: () => dreams, write: (v) => (dreams = v), celebrate: () => {}, newId: () => crypto.randomUUID(), clock: Date.now }),

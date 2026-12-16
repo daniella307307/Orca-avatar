@@ -334,7 +334,8 @@ test('the privacy panel says what is collected, and its screenshot reads well', 
   shell = await launchShell({ profile, env: scripted });
   const page = await worldAt(shell.app, '/privacy');
   await expect(page.getByText('ORCA never reads:')).toBeVisible();
-  await expect(page.getByRole('switch', { name: 'Tell her the kind of app I am in' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Tell her the kind of app I am in' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Let VS Code send me text' })).not.toBeChecked();
   await page.getByRole('link', { name: 'Memory', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Her memories' })).toBeVisible();
   await page.getByRole('link', { name: 'Privacy', exact: true }).click();

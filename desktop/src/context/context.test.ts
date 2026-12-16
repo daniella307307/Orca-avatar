@@ -115,6 +115,26 @@ describe('focus in the context log', () => {
   });
 });
 
+describe('the app category in the context log', () => {
+  it('joins the log as level 1 with no app id, and is left out while context is paused', () => {
+    const { context } = setup();
+    context.recordApp('code');
+    context.pause('context', 'hour');
+    context.recordApp('browser');
+    expect(context.log()).toEqual([{ at: START, level: 1, kind: 'app', value: 'code', source: 'gnome' }]);
+  });
+});
+
+describe('text shared from VS Code in the context log', () => {
+  it('joins the log as a line count with no content, and is left out while context is paused', () => {
+    const { context } = setup();
+    context.recordShare(12);
+    context.pause('context', 'hour');
+    context.recordShare(3);
+    expect(context.log()).toEqual([{ at: START, level: 2, kind: 'share', value: 12, source: 'vscode' }]);
+  });
+});
+
 describe('turning modes off', () => {
   it('clears the mode, refuses a new one from anywhere, and leaves the log alone', () => {
     const { context } = setup();
@@ -288,7 +308,7 @@ describe('settings it cannot read', () => {
 describe('the settings', () => {
   it('start with modes and mood guessing on, activity recording off, and nothing paused, and survive a restart', () => {
     const first = setup();
-    expect(first.context.privacy()).toEqual({ modes: true, contextPause: null, recording: false, recordingPause: null, memoryPause: null, guessMood: true, unreadable: false });
+    expect(first.context.privacy()).toEqual({ modes: true, contextPause: null, recording: false, recordingPause: null, memoryPause: null, guessMood: true, appCategory: false, vscode: false, unreadable: false });
     first.context.set('guessMood', false);
     first.context.pause('memory', 'until-resumed');
     const again = createContext({ kv: first.db.kv, publish: vi.fn(), clock: () => START });

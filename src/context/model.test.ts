@@ -27,6 +27,16 @@ describe('the context log', () => {
     expect(parseContextLog(JSON.stringify([focus, { ...focus, value: 'pause' }, { ...focus, source: 'phone' }]))).toEqual([focus]);
   });
 
+  it('reads a level 1 app category, and nothing else at that level', () => {
+    const app = { at: 1, level: 1, kind: 'app', value: 'code', source: 'gnome' };
+    expect(parseContextLog(JSON.stringify([app, { ...app, value: 'none' }, { ...app, value: 'org.gnome.Ptyxis' }, { ...app, source: 'tray' }, { ...app, kind: 'mode' }]))).toEqual([app]);
+  });
+
+  it('reads a level 2 share as a line count, and nothing with content or without one', () => {
+    const share = { at: 1, level: 2, kind: 'share', value: 12, source: 'vscode' };
+    expect(parseContextLog(JSON.stringify([share, { ...share, value: 0 }, { ...share, value: 'const a = 1' }, { ...share, source: 'gnome' }]))).toEqual([share]);
+  });
+
   it('is read back from its stored text, dropping entries it does not understand', () => {
     const stored = JSON.stringify([event(1), { at: 2, level: 1, kind: 'app', value: 'editor', source: 'extension' }, { at: 3, level: 0, kind: 'mode', value: 'sleeping', source: 'tray' }, event(4, null)]);
     expect(parseContextLog(stored)).toEqual([event(1), event(4, null)]);

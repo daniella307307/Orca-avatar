@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_LOG_KEY, MODE_KEY } from './model';
+import { EXTENSIONS_KEY } from './extensions';
 import { DEFAULT_PRIVACY, PRIVACY_KEY } from './privacy';
 import type { ContextLink, OrcaBridge } from '../platform/contract';
 import { createReplica } from '../platform/replica';
@@ -34,21 +35,95 @@ describe('the privacy panel', () => {
     await mount();
     expect(screen.getByText('Stays on this computer:')).toBeTruthy();
     const goes = screen.getByText(/Goes to Claude/).closest('li')!.textContent!;
-    for (const kind of ['the local time and time zone', 'her name and yours', 'your mode as one word and when you chose it', 'whether you said each message aloud', 'whether memory is paused or mood guessing is off', 'your memories, listed when a conversation starts and again after an Undo, the end of a memory pause, a change to mood guessing or a restart of ORCA', 'ORCA’s instructions for her', 'whatever her tools read or change']) expect(goes).toContain(kind);
+    for (const kind of ['the local time and time zone', 'her name and yours', 'your mode as one word and when you chose it', 'the kind of app in front of you as one word (only if you turned that on)', 'text you chose to send from VS Code and its language (only when you press Send)', 'whether you said each message aloud', 'whether memory is paused or mood guessing is off', 'your memories, listed when a conversation starts and again after an Undo, the end of a memory pause, a change to mood guessing or a restart of ORCA', 'ORCA’s instructions for her', 'whatever her tools read or change']) expect(goes).toContain(kind);
     expect(goes).toMatch(/Nothing else\.$/);
     const never = screen.getByText(/ORCA never reads/).closest('li')!.textContent!;
     for (const word of ['window titles', 'clipboard', 'screenshots']) expect(never).toContain(word);
   });
 
-  it('offers modes on by default, and level 1 as unavailable with its reason', async () => {
+  it('offers modes on by default', async () => {
     const { link } = await mount();
     const modes = screen.getByRole('switch', { name: 'Modes are on' }) as HTMLInputElement;
     expect(modes.checked).toBe(true);
     fireEvent.click(modes);
     expect(link.set).toHaveBeenCalledWith('modes', false);
-    const level1 = screen.getByRole('switch', { name: 'Tell her the kind of app I am in', description: /needs a GNOME extension that you would review and install/ }) as HTMLInputElement;
-    expect(level1.disabled).toBe(true);
-    expect(level1.checked).toBe(false);
+  });
+
+  describe('level 1', () => {
+    const level1 = () => screen.getByRole('switch', { name: 'Tell her the kind of app I am in' }) as HTMLInputElement;
+
+    it('starts off, says what it learns, never reads and sends, and where the source is, and asks main to turn it on', async () => {
+      const { link } = await mount();
+      expect(level1().checked).toBe(false);
+      expect(level1().disabled).toBe(false);
+      const card = level1().closest('section, div')!.parentElement!.textContent!;
+      expect(card).toMatch(/one word/);
+      expect(card).toMatch(/app’s id and its list of categories/);
+      expect(card).toMatch(/never reads:.*window titles.*clipboard/);
+      expect(card).toMatch(/one line of her note with each message you send/);
+      expect(card).toMatch(/saved with the conversation and deleted with it/);
+      expect(card).toMatch(/words already in your current chat’s notes still go with each later message until you start a new chat/);
+      expect(card).not.toMatch(/not stored/);
+      expect(card).toContain('extensions/gnome-shell/orca-app-category@orca.app');
+      expect(card).toMatch(/any program you run outside a sandbox can ask it for the same word, whether or not ORCA is running/);
+      expect(card).toMatch(/turn the extension off in GNOME’s Extensions app/);
+      expect(screen.queryByText(/The extension is/)).toBeNull();
+      fireEvent.click(level1());
+      expect(link.set).toHaveBeenCalledWith('appCategory', true);
+    });
+
+    it.each([
+      ['running', 'The extension is running.'],
+      ['missing', /The extension is not running\. ORCA cannot find it/],
+      ['off', 'Looking for the extension…'],
+    ] as const)('while on, shows the extension as %s', async (state, said) => {
+      await mount({ [PRIVACY_KEY]: JSON.stringify({ ...DEFAULT_PRIVACY, appCategory: true }), [EXTENSIONS_KEY]: JSON.stringify({ appCategory: state }) });
+      expect(level1().checked).toBe(true);
+      expect(screen.getByText(said)).toBeTruthy();
+    });
+
+    it('says ORCA is not asking while context is paused', async () => {
+      await mount({ [PRIVACY_KEY]: JSON.stringify({ ...DEFAULT_PRIVACY, appCategory: true, contextPause: { until: 'resumed' } }), [EXTENSIONS_KEY]: JSON.stringify({ appCategory: 'off' }) });
+      expect(screen.getByText('Context is paused, so ORCA is not asking the extension.')).toBeTruthy();
+    });
+  });
+
+  describe('level 2', () => {
+    const level2 = () => screen.getByRole('switch', { name: 'Let VS Code send me text' }) as HTMLInputElement;
+    const on = (status: string, extra: object = {}) => ({ [PRIVACY_KEY]: JSON.stringify({ ...DEFAULT_PRIVACY, vscode: true, ...extra }), [EXTENSIONS_KEY]: JSON.stringify({ vscode: status }) });
+
+    it('starts off, says what is accepted, from where, and that nothing goes on until Send, and asks main to turn it on', async () => {
+      const { link } = await mount();
+      expect(level2().checked).toBe(false);
+      const card = level2().closest('div')!.textContent!;
+      expect(card).toMatch(/up to 20,000 characters.*nothing else: no file name, path, folder/);
+      expect(card).toMatch(/private socket that only your user/);
+      expect(card).toMatch(/Nothing goes to Claude until you press Send/);
+      expect(card).toContain('extensions/vscode');
+      expect(screen.queryByText(/Listening for VS Code/)).toBeNull();
+      fireEvent.click(level2());
+      expect(link.set).toHaveBeenCalledWith('vscode', true);
+    });
+
+    it.each([
+      ['listening', 'Listening for VS Code.'],
+      ['failed', 'ORCA could not open its socket, so VS Code cannot reach it.'],
+      ['off', 'Opening the socket…'],
+    ])('while on, shows the socket as %s', async (state, said) => {
+      await mount(on(state));
+      expect(level2().checked).toBe(true);
+      expect(screen.getByText(said)).toBeTruthy();
+    });
+
+    it('says ORCA is refusing text while context is paused', async () => {
+      await mount(on('listening', { contextPause: { until: 'resumed' } }));
+      expect(screen.getByText('Context is paused, so ORCA is refusing text from VS Code.')).toBeTruthy();
+    });
+
+    it('lists a share in the log by its line count', async () => {
+      await mount({ [CONTEXT_LOG_KEY]: JSON.stringify([{ at: 1, level: 2, kind: 'share', value: 12, source: 'vscode' }]) });
+      expect(within(screen.getByRole('list', { name: 'Context events' })).getByText(/Shared from VS Code: 12 lines/)).toBeTruthy();
+    });
   });
 
   it('says when it could not read the stored settings and chose the most private ones', async () => {
@@ -72,7 +147,7 @@ describe('the privacy panel', () => {
 
   it('says that a mode already sent stays in the current chat until a new one, whether modes are off or context is paused', async () => {
     await mount({ [PRIVACY_KEY]: JSON.stringify({ ...DEFAULT_PRIVACY, modes: false }) });
-    for (const said of screen.getAllByText(/from your next message she is told no mode/i)) expect(said.textContent).toMatch(/keep the mode (and the focus line )?they were sent with until you start a new chat/);
+    for (const said of screen.getAllByText(/from your next message she is told no mode/i)) expect(said.textContent).toMatch(/keep the mode(, the kind of app and the focus line)? they were sent with until you start a new chat/);
     expect(screen.getAllByText(/from your next message she is told no mode/i)).toHaveLength(2);
   });
 
@@ -137,11 +212,11 @@ describe('focus on the privacy panel', () => {
     expect(within(alone).getByRole('link', { name: 'Check-in settings' }).getAttribute('href')).toBe('/focus');
   });
 
-  it('says pausing context leaves the focus line out of her next note, while earlier notes in the chat keep it', async () => {
+  it('says pausing context leaves the mode, the kind of app and the focus line out of her next note and refuses VS Code text, while earlier notes in the chat keep them', async () => {
     await mount();
     const pause = screen.getByRole('heading', { name: 'Pause context' }).closest('section')!.textContent!;
-    expect(pause).toMatch(/from your next message she is told no mode and nothing about your focus session\. The session keeps running and showing\./);
-    expect(pause).toMatch(/Messages already in your current chat keep the mode and the focus line they were sent with until you start a new chat\./);
+    expect(pause).toMatch(/from your next message she is told no mode, no kind of app and nothing about your focus session\. ORCA also refuses text from VS Code and drops any that is waiting\. The session keeps running and showing\./);
+    expect(pause).toMatch(/Messages already in your current chat keep the mode, the kind of app and the focus line they were sent with until you start a new chat\./);
   });
 
   it('names everything she says on her own, not only check-ins', async () => {

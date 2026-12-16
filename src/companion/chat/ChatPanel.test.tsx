@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Memory } from '../../context/memory';
-import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot, MemoryLink } from '../../platform/contract';
+import type { Share } from '../../context/share';
+import type { AssistantLink, AssistantStatus, ChatEntry, ChatEvent, ChatEventBody, ChatLink, ChatSnapshot, MemoryLink, ShareLink } from '../../platform/contract';
 import { fakeVoice, status as voiceStatus } from '../../voice/testing';
 import { ChatPanel } from './ChatPanel';
 
@@ -13,11 +14,13 @@ function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
   const calls: string[] = [];
   const listeners = new Set<(event: ChatEvent) => void>();
   let seq = view instanceof Promise ? 0 : view.seq;
+  let sendResult: { ok: false; error: 'share-changed' } | null = null;
   const chat: ChatLink = {
     view: () => Promise.resolve(view),
-    send: async (text) => {
-      calls.push(`send ${text}`);
-      return text.trim() ? { ok: true } : { ok: false, error: 'empty' };
+    send: async (text, shareId) => {
+      calls.push(shareId === undefined ? `send ${text}` : `send ${text} with ${shareId}`);
+      if (sendResult) return sendResult;
+      return text.trim() || shareId !== undefined ? { ok: true } : { ok: false, error: 'empty' };
     },
     stop: async () => void calls.push('stop'),
     newChat: async () => void calls.push('new'),
@@ -29,7 +32,22 @@ function fakeChat(view: ChatSnapshot | Promise<ChatSnapshot> = stored()) {
   };
   /** An event as main sends it: numbered after the last one, unless the test numbers it. */
   const emit = async (event: ChatEventBody, at = ++seq) => act(async () => listeners.forEach((l) => l({ ...event, seq: (seq = at) })));
-  return { chat, calls, emit };
+  return { chat, calls, emit, failWith: (result: typeof sendResult) => (sendResult = result) };
+}
+
+/** Main's side of the text VS Code handed over. */
+function fakeShare(first: Share | null = null) {
+  const calls: string[] = [];
+  const listeners = new Set<(pending: Share | null) => void>();
+  const link: ShareLink = {
+    pending: async () => first,
+    discard: async (id) => void calls.push(`discard ${id}`),
+    onChange: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  return { link, calls, change: (next: Share | null) => act(async () => listeners.forEach((l) => l(next))) };
 }
 
 function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
@@ -52,6 +70,10 @@ function fakeAssistant(initial: Partial<AssistantStatus> = {}) {
 
 const show = async (chat: ChatLink, assistant = fakeAssistant().assistant) => {
   render(<ChatPanel chat={chat} assistant={assistant} twinName="Muse" place="companion" />);
+  await act(async () => undefined);
+};
+const showWithShare = async (chat: ChatLink, share: ShareLink) => {
+  render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" share={share} />);
   await act(async () => undefined);
 };
 const input = () => screen.getByLabelText('Message Muse') as HTMLTextAreaElement;
@@ -179,7 +201,7 @@ describe('the chat', () => {
   it('names what goes to Claude, a running focus session, reminders and dreams included', async () => {
     await show(fakeChat().chat);
     const notice = screen.getByText(/^Sent to Anthropic’s Claude:/).textContent;
-    expect(notice).toMatch(/the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
+    expect(notice).toMatch(/the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off\./);
     expect(notice).toMatch(/Nothing else goes to Claude\./);
   });
 
@@ -382,5 +404,70 @@ describe('a remembered line', () => {
     render(<ChatPanel chat={chat} assistant={fakeAssistant().assistant} twinName="Muse" place="companion" memory={link} />);
     await act(async () => undefined);
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('text from VS Code waiting in the chat', () => {
+  const share: Share = { id: 3, language: 'typescript', lines: 12, text: Array.from({ length: 12 }, (_, i) => `const line${i} = ${i};`).join('\n') };
+  const waiting = () => screen.queryByRole('region', { name: 'Text from VS Code, waiting' });
+
+  it('shows nothing when nothing was shared', async () => {
+    await showWithShare(fakeChat().chat, fakeShare().link);
+    expect(waiting()).toBeNull();
+  });
+
+  it('shows what is waiting, with a preview and the promise that nothing is sent yet, and sends nothing by showing it', async () => {
+    const { chat, calls } = fakeChat();
+    await showWithShare(chat, fakeShare(share).link);
+    const box = within(waiting()!);
+    expect(box.getByText('From VS Code: 12 lines of TypeScript')).toBeTruthy();
+    expect(box.getByText(/const line0 = 0;/)).toBeTruthy();
+    expect(box.queryByText(/const line11/)).toBeNull();
+    expect(box.getByText(/Nothing goes to Claude until you press Send/)).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it('sends it with the words typed so far when Send on it is pressed, even with none typed', async () => {
+    const { chat, calls } = fakeChat();
+    await showWithShare(chat, fakeShare(share).link);
+    fireEvent.click(screen.getByRole('button', { name: 'Send the text from VS Code' }));
+    await act(async () => undefined);
+    fireEvent.change(input(), { target: { value: 'Is this right?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send the text from VS Code' }));
+    await act(async () => undefined);
+    expect(calls).toEqual(['send  with 3', 'send Is this right? with 3']);
+  });
+
+  it('goes with the next message however it is sent, and the composer can send it with no words', async () => {
+    const { chat, calls } = fakeChat();
+    await showWithShare(chat, fakeShare(share).link);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(input(), { target: { value: 'Explain' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await act(async () => undefined);
+    expect(calls).toEqual(['send Explain with 3']);
+  });
+
+  it('discards it on Discard, and a newer share replaces it', async () => {
+    const { link, calls, change } = fakeShare(share);
+    await showWithShare(fakeChat().chat, link);
+    await change({ ...share, id: 4, lines: 1, language: 'python', text: 'print(1)' });
+    expect(within(waiting()!).getByText('From VS Code: 1 line of Python')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard the text from VS Code' }));
+    expect(calls).toEqual(['discard 4']);
+    await change(null);
+    expect(waiting()).toBeNull();
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says so, and keeps what was typed, when the text changed under the person', async () => {
+    const chat = fakeChat();
+    chat.failWith({ ok: false, error: 'share-changed' });
+    await showWithShare(chat.chat, fakeShare(share).link);
+    fireEvent.change(input(), { target: { value: 'Explain' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await act(async () => undefined);
+    expect(screen.getByRole('alert').textContent).toMatch(/The text from VS Code changed/);
+    expect(input().value).toBe('Explain');
   });
 });

@@ -13,6 +13,10 @@ export interface PrivacySettings {
   /** While paused she neither saves nor uses memories. */
   readonly memoryPause: Pause | null;
   readonly guessMood: boolean;
+  /** Level 1: read the kind of app in front of them from the GNOME extension they installed. Off until they turn it on. */
+  readonly appCategory: boolean;
+  /** Level 2: let the VS Code extension send selected text, which waits in the chat until they press Send. Off until they turn it on. */
+  readonly vscode: boolean;
   /** ORCA could not read part of what was stored and chose the most private value for it. Kept until the person changes a setting, so the page can say so. */
   readonly unreadable: boolean;
 }
@@ -25,6 +29,8 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   recordingPause: null,
   memoryPause: null,
   guessMood: true,
+  appCategory: false,
+  vscode: false,
   unreadable: false,
 };
 
@@ -34,7 +40,7 @@ export type PauseScope = (typeof PAUSE_SCOPES)[number];
 export const PAUSE_CHOICES = ['hour', 'tomorrow', 'until-resumed'] as const;
 export type PauseChoice = (typeof PAUSE_CHOICES)[number];
 
-export const PRIVACY_FLAGS = ['modes', 'recording', 'guessMood'] as const;
+export const PRIVACY_FLAGS = ['modes', 'recording', 'guessMood', 'appCategory', 'vscode'] as const;
 export type PrivacyFlag = (typeof PRIVACY_FLAGS)[number];
 
 export const isPauseScope = (v: unknown): v is PauseScope => PAUSE_SCOPES.includes(v as PauseScope);
@@ -79,6 +85,11 @@ export function readPrivacy(raw: string | null): { readonly settings: PrivacySet
     damaged = true;
     return false;
   };
+  /** A switch added after a release: settings stored before it simply lack it, and it starts off. */
+  const added = (key: PrivacyFlag): boolean => {
+    if (r[key] === undefined) return false;
+    return flag(key);
+  };
   const pause = (key: (typeof PAUSE_FIELDS)[PauseScope]): Pause | null => {
     const value = r[key];
     if (value === null) return null;
@@ -94,6 +105,8 @@ export function readPrivacy(raw: string | null): { readonly settings: PrivacySet
     recordingPause: pause('recordingPause'),
     memoryPause: pause('memoryPause'),
     guessMood: flag('guessMood'),
+    appCategory: added('appCategory'),
+    vscode: added('vscode'),
   };
   return { settings: { ...settings, unreadable: damaged || r['unreadable'] === true }, damaged };
 }

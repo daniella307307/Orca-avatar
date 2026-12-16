@@ -5,9 +5,11 @@
  * until they agree.
  */
 import type { ActivityRecord } from '../activity/events';
+import { EXTENSIONS_KEY } from '../context/extensions';
 import { CONTEXT_LOG_KEY, MODE_KEY, type Mode, type ModeState } from '../context/model';
 import { CHECK_INS_KEY, FOCUS_KEY, FOCUS_LINE_KEY, type CheckInPatch, type LineAction, type SnoozeChoice } from '../focus/model';
 import type { Memory, MemoryError } from '../context/memory';
+import type { Share } from '../context/share';
 import { PRIVACY_KEY, type PauseChoice, type PauseScope, type PrivacyFlag } from '../context/privacy';
 
 export interface AppInfo {
@@ -49,7 +51,7 @@ export type StateAck =
 export const COMPANION_SHOWN_KEY = 'orca.companion.shown';
 
 /** Keys only the main process writes. Windows read them and follow its broadcasts. */
-export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY, MODE_KEY, CONTEXT_LOG_KEY, PRIVACY_KEY, FOCUS_KEY, CHECK_INS_KEY, FOCUS_LINE_KEY];
+export const MAIN_OWNED_KEYS: readonly string[] = ['orca.activity.v1', COMPANION_SHOWN_KEY, MODE_KEY, CONTEXT_LOG_KEY, PRIVACY_KEY, FOCUS_KEY, CHECK_INS_KEY, FOCUS_LINE_KEY, EXTENSIONS_KEY];
 
 /** Storage keys windows may use. Main refuses anything else, so a page cannot touch shell settings. */
 export const SHARED_KEY = /^orca\.[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -178,6 +180,8 @@ export const CHAT_TEXT_MAX = 4000;
 
 export type ChatSendError = 'busy' | 'empty' | 'too-long';
 export type ChatSendResult = { readonly ok: true } | { readonly ok: false; readonly error: ChatSendError };
+/** What a chat page is told: also `share-changed` when the text waiting from VS Code is not the one the person was looking at, so nothing was sent. */
+export type ChatPageSendResult = ChatSendResult | { readonly ok: false; readonly error: 'share-changed' };
 
 /**
  * Where main found credentials for Claude, in the order it looks: the environment (`ANTHROPIC_API_KEY`),
@@ -316,6 +320,9 @@ export const IPC = {
   chatStop: 'orca:chat-stop',
   chatNew: 'orca:chat-new',
   chatDeleteAll: 'orca:chat-delete-all',
+  shareGet: 'orca:share-get',
+  shareDiscard: 'orca:share-discard',
+  shareChanged: 'orca:share-changed',
   chatEvent: 'orca:chat-event',
   assistantStatus: 'orca:assistant-status',
   assistantSaveKey: 'orca:assistant-save-key',
@@ -368,7 +375,9 @@ export interface IpcInvokes {
   readonly [IPC.shortcutInstall]: { readonly args: readonly [string]; readonly result: ShortcutResult };
   readonly [IPC.shortcutRemove]: { readonly args: readonly []; readonly result: ShortcutResult };
   readonly [IPC.chatView]: { readonly args: readonly []; readonly result: ChatSnapshot };
-  readonly [IPC.chatSend]: { readonly args: readonly [string]; readonly result: ChatSendResult };
+  readonly [IPC.chatSend]: { readonly args: readonly [string, number?]; readonly result: ChatPageSendResult };
+  readonly [IPC.shareGet]: { readonly args: readonly []; readonly result: Share | null };
+  readonly [IPC.shareDiscard]: { readonly args: readonly [number]; readonly result: void };
   readonly [IPC.chatStop]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.chatNew]: { readonly args: readonly []; readonly result: void };
   readonly [IPC.chatDeleteAll]: { readonly args: readonly []; readonly result: void };
@@ -436,6 +445,8 @@ export interface IpcEvents {
   /** Only the companion receives these: it plays them. */
   readonly [IPC.voiceSpeech]: VoiceSpeech;
   readonly [IPC.say]: Said;
+  /** The text waiting from VS Code, or null when none waits. */
+  readonly [IPC.shareChanged]: Share | null;
   readonly [IPC.memoryChanged]: readonly Memory[];
 }
 
@@ -483,12 +494,20 @@ export interface ShortcutLink {
 /** Text chat with her. Main runs the conversation; pages send text and follow its events. */
 export interface ChatLink {
   view(): Promise<ChatSnapshot>;
-  send(text: string): Promise<ChatSendResult>;
+  /** `shareId` is the id of the text from VS Code the person saw waiting; it goes with this message, and only if it still waits. */
+  send(text: string, shareId?: number): Promise<ChatPageSendResult>;
   stop(): Promise<void>;
   /** Starts an empty conversation. The old one stays stored until retention deletes it. */
   newChat(): Promise<void>;
   deleteAll(): Promise<void>;
   onEvent(listener: (event: ChatEvent) => void): () => void;
+}
+
+/** Text VS Code handed over, waiting for the person to send or discard it. It is held in main's memory and never stored. */
+export interface ShareLink {
+  pending(): Promise<Share | null>;
+  discard(id: number): Promise<void>;
+  onChange(listener: (pending: Share | null) => void): () => void;
 }
 
 /** Chat settings. A pasted key goes to main once, encrypted with the OS keyring, and is never sent back. */
@@ -595,10 +614,11 @@ export interface OrcaBridge {
   readonly context: ContextLink;
   readonly focus: FocusLink;
   readonly memory: MemoryLink;
+  readonly share: ShareLink;
   readonly onSay: (listener: (said: Said) => void) => () => void;
 }
 
 /** Runtime list of the bridge's keys; the type check below keeps it in step with `OrcaBridge`. */
-export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'focus', 'memory', 'onSay'] as const satisfies readonly (keyof OrcaBridge)[];
+export const ORCA_BRIDGE_KEYS = ['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'focus', 'memory', 'share', 'onSay'] as const satisfies readonly (keyof OrcaBridge)[];
 type MissingBridgeKeys = Exclude<keyof OrcaBridge, (typeof ORCA_BRIDGE_KEYS)[number]>;
 export const bridgeKeysAreComplete: MissingBridgeKeys extends never ? true : never = true;

@@ -49,7 +49,7 @@ const bridge: OrcaBridge = {
   onNavigate: (listener) => on(IPC.navigate, listener),
   chat: {
     view: () => invoke(IPC.chatView),
-    send: (text) => invoke(IPC.chatSend, text),
+    send: (text, shareId) => invoke(IPC.chatSend, text, shareId),
     stop: () => invoke(IPC.chatStop),
     newChat: () => invoke(IPC.chatNew),
     deleteAll: () => invoke(IPC.chatDeleteAll),
@@ -102,6 +102,11 @@ const bridge: OrcaBridge = {
     undo: (id) => invoke(IPC.memoryUndo, id),
     forgetAll: () => invoke(IPC.memoryForgetAll),
     onChange: (listener) => on(IPC.memoryChanged, listener),
+  },
+  share: {
+    pending: () => invoke(IPC.shareGet),
+    discard: (id) => invoke(IPC.shareDiscard, id),
+    onChange: (listener) => on(IPC.shareChanged, listener),
   },
   onSay: (listener) => on(IPC.say, listener),
 };

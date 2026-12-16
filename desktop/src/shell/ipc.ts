@@ -6,6 +6,7 @@ import { isLineAction, isSnoozeChoice, parseCheckInPatch, parseFocusInput } from
 import type { Focus } from '../focus/focus';
 import type { MemoryService } from '../context/memory';
 import type { Assistant } from '../assistant/assistant';
+import type { VscodeShare } from '../context/vscodeShare';
 import type { Reminders } from '../reminders/scheduler';
 import type { Peer, StateHub } from '../state/hub';
 import type { Voice } from '../voice/controller';
@@ -62,12 +63,13 @@ export interface IpcDeps {
   readonly context: Context;
   readonly focus: Focus;
   readonly memory: MemoryService;
+  readonly share: VscodeShare;
   readonly openWorld: (route: WorldRoute) => void;
   /** True once per app start, for the companion only. */
   readonly startupGreeting: (sender: WebContents) => boolean;
 }
 
-export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, context, focus, memory, openWorld, startupGreeting }: IpcDeps): void {
+export function registerIpc({ hub, reminders, keybinding, assistant, companion, voice, context, focus, memory, share, openWorld, startupGreeting }: IpcDeps): void {
   const connected = new Set<number>();
   const peerOf = (contents: WebContents): Peer => ({
     id: contents.id,
@@ -92,7 +94,14 @@ export function registerIpc({ hub, reminders, keybinding, assistant, companion, 
 
   // Chat. Answers carry chat views and settings only: no credential is ever part of one.
   handle(IPC.chatView, () => assistant.engine.view());
-  handle(IPC.chatSend, (sender, text) => assistant.send(text, { spoken: false, from: windowOf(sender) }));
+  // The text from VS Code goes only if its id is the one the page showed waiting; the id comes from a page, so it is checked here.
+  handle(IPC.chatSend, (sender, text, shareId) =>
+    shareId === undefined ? assistant.send(text, { spoken: false, from: windowOf(sender) }) : assistant.sendWithShare(text, { spoken: false, from: windowOf(sender) }, shareId),
+  );
+  handle(IPC.shareGet, () => share.pending());
+  handle(IPC.shareDiscard, (_sender, id) => {
+    if (Number.isSafeInteger(id)) share.discard(id);
+  });
   handle(IPC.chatStop, () => assistant.engine.stop());
   handle(IPC.chatNew, () => assistant.engine.newChat());
   handle(IPC.chatDeleteAll, () => assistant.engine.deleteAll());

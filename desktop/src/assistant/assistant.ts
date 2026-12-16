@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   CHAT_MODELS,
+  type ChatPageSendResult,
   RETENTION_DAYS,
   type AssistantStatus,
   type ChatEvent,
@@ -13,8 +14,10 @@ import {
 import { displayName, displayTwinName, parseProfile, PROFILE_KEY } from '../../../src/me/model';
 import { MODE_LABELS } from '../../../src/context/model';
 import { DREAMS_KEY } from '../../../src/modules/dreams/model';
+import type { AppCategoryReader } from '../context/appCategory';
 import type { Context } from '../context/context';
 import type { MemoryService } from '../context/memory';
+import type { VscodeShare } from '../context/vscodeShare';
 import type { Focus } from '../focus/focus';
 import type { Kv } from '../state/db';
 import { clientStream, createClaudeProvider, DEFAULT_MODEL } from './claude';
@@ -58,6 +61,9 @@ export interface AssistantDeps {
   readonly reminders: ToolDeps['reminders'];
   readonly openWorld: ToolDeps['openWorld'];
   readonly context: Context;
+  readonly appCategory: Pick<AppCategoryReader, 'current'>;
+  /** Text from VS Code, waiting for the person to send it. */
+  readonly share: Pick<VscodeShare, 'pending' | 'take' | 'restore'>;
   readonly focus: Focus;
   readonly memory: MemoryService;
   /** Main's write of a shared value, to every window. */
@@ -75,6 +81,8 @@ export interface AssistantDeps {
 export interface Assistant {
   readonly engine: ConversationEngine;
   send(raw: unknown, mode: TurnMode): ChatSendResult;
+  /** A chat page's send, with the id of the text from VS Code it showed waiting. Nothing is sent unless that text still waits. */
+  sendWithShare(raw: unknown, mode: TurnMode, shareId: unknown): ChatPageSendResult;
   /** Finds credentials, prunes old conversations, and keeps pruning every hour. */
   start(): Promise<void>;
   /** Ends the hourly pruning, at quit. */
@@ -140,6 +148,7 @@ export function createAssistant(deps: AssistantDeps): Assistant {
       const noted = deps.context.noted();
       return {
         mode: noted && { label: MODE_LABELS[noted.mode], since: noted.since },
+        app: deps.context.paused('context') ? null : deps.appCategory.current(),
         // A pause on context keeps her note free of it; the session itself keeps running and showing.
         focus: deps.context.paused('context') ? null : deps.focus.note(),
         guessMood: deps.context.privacy().guessMood,
@@ -177,6 +186,20 @@ export function createAssistant(deps: AssistantDeps): Assistant {
   return {
     engine,
     send: (raw, mode) => (typeof raw === 'string' ? engine.send(raw, mode) : { ok: false, error: 'empty' }),
+    sendWithShare(raw, mode, shareId) {
+      if (typeof raw !== 'string') return { ok: false, error: 'empty' };
+      const waiting = deps.share.pending();
+      if (waiting === null || waiting.id !== shareId) return { ok: false, error: 'share-changed' };
+      // Taken first: a turn that cannot start settles at once, and its restore must find the text already out of the way.
+      const taken = deps.share.take(waiting.id);
+      const restore = () => {
+        if (taken) deps.share.restore(taken);
+      };
+      // A message that could not be answered goes back to the input, and the text that went with it goes back to waiting.
+      const sent = engine.send(raw, mode, taken, restore);
+      if (!sent.ok) restore();
+      return sent;
+    },
     async start() {
       prune();
       clearInterval(pruning);

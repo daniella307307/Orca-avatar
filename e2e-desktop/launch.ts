@@ -1,4 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,6 +78,14 @@ export async function launchShell({ args = [], profile: given, showWindows = fal
     },
   };
 }
+
+export const runSecondInstance = (l: Launched, ...extra: string[]): Promise<number | null> =>
+  new Promise((resolve, reject) => {
+    const { command, args, env } = l.secondInstance(...extra);
+    const child = spawn(command, args, { env, stdio: 'ignore' });
+    const timer = setTimeout(() => (child.kill('SIGTERM'), reject(new Error('second instance did not exit'))), 30_000);
+    child.on('exit', (code) => (clearTimeout(timer), resolve(code)));
+  });
 
 const isCompanion = (page: Page) => page.url().startsWith('app://orca/companion.html');
 const isWorld = (page: Page) => page.url().startsWith('app://orca/') && !isCompanion(page);

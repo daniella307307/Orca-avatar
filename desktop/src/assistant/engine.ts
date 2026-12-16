@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { advanceTurn } from '../../../src/companion/chat/model';
+import { describeShare, shareMessage, type Share } from '../../../src/context/share';
 import { CHAT_TEXT_MAX, RETENTION_DAYS, type ChatEvent, type ChatEventBody, type ChatSendResult, type ChatSnapshot, type ChatTurn, type ChatView, type ReturnedMessage } from '../../../src/platform/contract';
 import { addUsage, chatEntries, NO_USAGE, type ConversationRow, type ConversationTable, type DisplayLine, type MessageRow, type NewMessage, type TurnOutcome } from './history';
 import { contextNote, type Names, type NoteSource, type Prefix, type TurnMode } from './prompt';
@@ -46,8 +47,11 @@ export interface ConversationEngine {
   view(): ChatSnapshot;
   /** Tells every window the conversation shown changed, as after a model change. */
   refresh(): void;
-  /** Starts a turn and returns at once; the reply arrives as events. A spoken turn asks for a reply short enough to hear. */
-  send(text: string, mode: TurnMode): ChatSendResult;
+  /**
+   * Starts a turn and returns at once; the reply arrives as events. A spoken turn asks for a reply short enough to hear. `share` is text from VS Code that goes with this message, which then needs no words of its own.
+   * `onReturned` runs if this turn hands the message back to the input, before the windows hear it settled; a refused send starts no turn and never calls it.
+   */
+  send(text: string, mode: TurnMode, share?: Share | null, onReturned?: () => void): ChatSendResult;
   stop(): void;
   /** Settles a running turn, then makes the next message start a new conversation. */
   newChat(): Promise<void>;
@@ -138,7 +142,7 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
     if (removed > 0) console.info(`[orca] deleted ${removed} conversation(s) past the retention setting`);
   }
 
-  async function turn(text: string, mode: TurnMode, provider: Provider, signal: AbortSignal): Promise<{ outcome: TurnOutcome; kept: boolean }> {
+  async function turn(text: string, mode: TurnMode, provider: Provider, signal: AbortSignal, share: Share | null): Promise<{ outcome: TurnOutcome; kept: boolean }> {
     const startedAt = clock();
     const onScreen = displayed(startedAt);
     const current = !closeOwed && onScreen?.row.closedAt === null ? onScreen : null;
@@ -155,13 +159,15 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
       keep({ role: 'assistant', content }, said ? [{ kind: 'reply', text: said }] : null, usage);
     };
 
-    publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text }, newChat: current === null });
-    keep({ role: 'user', content: [{ type: 'text', text }] }, [{ kind: 'user', text }]);
+    // What they see is their words and a label for the text; what Claude gets is their words and the text, kept with the conversation.
+    const shown = share ? [text, `[From VS Code: ${describeShare(share)}]`].filter(Boolean).join(' ') : text;
+    publish({ type: 'thinking', entry: { id: `pending-${startedAt}`, kind: 'user', text: shown }, newChat: current === null });
+    keep({ role: 'user', content: [{ type: 'text', text: share ? [text, shareMessage(share)].filter(Boolean).join('\n\n') : text }] }, [{ kind: 'user', text: shown }]);
     const source = deps.notes();
     const { memory } = source;
     const list = !memory.paused && (listed?.conversation !== row.id || listed.revision !== memory.revision || listed.guessMood !== source.guessMood);
     const noteMemory = memory.paused ? ({ state: 'paused' } as const) : list ? ({ state: 'list', items: memory.items } as const) : null;
-    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode, { mode: source.mode, guessMood: source.guessMood, memory: noteMemory, focus: source.focus }) }, null);
+    keep({ role: 'system', content: contextNote(startedAt, deps.names(), mode, { mode: source.mode, app: source.app, guessMood: source.guessMood, memory: noteMemory, focus: source.focus }) }, null);
 
     let usage = NO_USAGE;
     let requests = 0;
@@ -249,19 +255,20 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
   return {
     view: () => ({ ...shown(), seq }),
     refresh: () => publish({ type: 'reset', view: shown() }),
-    send(raw, mode) {
+    send(raw, mode, share = null, onReturned) {
       if (running) return { ok: false, error: 'busy' };
       if (raw.length > CHAT_TEXT_MAX) return { ok: false, error: 'too-long' };
       const text = raw.trim();
-      if (!text) return { ok: false, error: 'empty' };
+      if (!text && !share) return { ok: false, error: 'empty' };
       const returned: ReturnedMessage = { text, to: mode.from };
       const provider = deps.provider();
       if (!provider) {
+        onReturned?.();
         publish({ type: 'settled', view: readable(), problem: 'no-credentials', returned });
         return { ok: true };
       }
       const controller = new AbortController();
-      const done = turn(text, mode, provider, controller.signal)
+      const done = turn(text, mode, provider, controller.signal, share)
         .catch((error: unknown): { outcome: TurnOutcome; kept: boolean } => {
           log.error('[orca] a chat turn could not be stored', error);
           return { outcome: 'failed', kept: false };
@@ -272,7 +279,9 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
           const view = readable();
           // Unreadable, the conversation may not show her reply: a finished turn counts as failed, and the message goes back.
           const problem = outcome !== 'done' ? outcome : view === null ? 'failed' : null;
-          publish({ type: 'settled', view, problem, returned: kept && view !== null ? null : returned });
+          const back = kept && view !== null ? null : returned;
+          if (back) onReturned?.();
+          publish({ type: 'settled', view, problem, returned: back });
         })
         .catch((error: unknown) => log.error('[orca] a chat turn could not settle', error));
       running = { controller, done };

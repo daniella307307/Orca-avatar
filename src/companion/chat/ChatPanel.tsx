@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ModeControl } from '../../context/ModeControl';
 import { FocusControl } from '../../focus/FocusControl';
 import { useMemories } from '../../context/useMemories';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type VoiceLink } from '../../platform/contract';
+import { describeShare, sharePreview, type Share } from '../../context/share';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type ShareLink, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
@@ -22,10 +23,38 @@ export function useChat(link: ChatLink): ChatState {
   return state;
 }
 
-const SEND_ERRORS = { busy: 'She is still answering.', empty: 'Write something first.', 'too-long': `That is over ${CHAT_TEXT_MAX} characters.` } as const;
+const SEND_ERRORS = {
+  busy: 'She is still answering.',
+  empty: 'Write something first.',
+  'too-long': `That is over ${CHAT_TEXT_MAX} characters.`,
+  'share-changed': 'The text from VS Code changed. Look at it again, then press Send.',
+} as const;
+
+/** The text VS Code handed over and is still waiting, or null. A new one replaces it, so the page follows main. */
+export function useShare(link: ShareLink | undefined): Share | null {
+  const [pending, setPending] = useState<Share | null>(null);
+  useEffect(() => {
+    if (!link) return;
+    let current = true;
+    // A change that arrives before the first answer is newer than it.
+    let changed = false;
+    const stop = link.onChange((next) => {
+      changed = true;
+      setPending(next);
+    });
+    void link.pending().then((first) => {
+      if (current && !changed) setPending(first);
+    });
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [link]);
+  return link ? pending : null;
+}
 
 const NOTICE =
-  'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
+  'Sent to Anthropic’s Claude: the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.';
 
 function UndoRemembered({ id, memories, undo }: { id: number; memories: readonly { readonly id: number }[] | null; undo: (id: number) => void }) {
   if (memories && !memories.some((m) => m.id === id)) return <span className={s.undone}>Removed</span>;
@@ -46,11 +75,13 @@ export interface ChatPanelProps {
   readonly context?: ContextLink;
   readonly focus?: { readonly link: FocusLink; readonly openSettings: () => void };
   readonly memory?: MemoryLink;
+  readonly share?: ShareLink;
 }
 
 /** Her chat: the conversation, the composer, and the chat settings behind a button. */
-export function ChatPanel({ chat, assistant, twinName, place, voice, context, focus, memory, openPrivacy }: ChatPanelProps) {
+export function ChatPanel({ chat, assistant, twinName, place, voice, context, focus, memory, share, openPrivacy }: ChatPanelProps) {
   const state = useChat(chat);
+  const waiting = useShare(share);
   const memories = useMemories(memory);
   const voiceStatus = useVoiceStatus(voice?.link ?? null);
   const voiceLine = voiceStatus && voiceBubble(voiceStatus);
@@ -83,7 +114,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
     const text = draft;
     setDraft('');
     setHint(null);
-    const result = await chat.send(text);
+    const result = await chat.send(text, waiting?.id);
     if (!result.ok) {
       setDraft(text);
       setHint(SEND_ERRORS[result.error]);
@@ -94,7 +125,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (!busy) void send();
+      if (!busy && (draft.trim() || waiting)) void send();
     }
   };
 
@@ -146,6 +177,21 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
           {voiceLine}
         </p>
       )}
+      {waiting && (
+        <section className={s.attachment} aria-label="Text from VS Code, waiting">
+          <p className={s.attachmentTitle}>From VS Code: {describeShare(waiting)}</p>
+          <pre className={s.preview}>{sharePreview(waiting.text)}</pre>
+          <p className={s.attachmentNote}>Nothing goes to Claude until you press Send. It goes with your next message.</p>
+          <div className={s.attachmentActions}>
+            <button type="button" className={s.send} aria-label="Send the text from VS Code" disabled={busy} onClick={() => void send()}>
+              Send
+            </button>
+            <button type="button" className={s.tool} aria-label="Discard the text from VS Code" onClick={() => void share?.discard(waiting.id)}>
+              Discard
+            </button>
+          </div>
+        </section>
+      )}
       <form
         className={s.composer}
         onSubmit={(event) => {
@@ -174,7 +220,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
             Stop
           </button>
         ) : (
-          <button type="submit" className={s.send} disabled={!draft.trim()}>
+          <button type="submit" className={s.send} disabled={!draft.trim() && !waiting}>
             Send
           </button>
         )}

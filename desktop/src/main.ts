@@ -5,8 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { MODULE_NAMES } from '../../src/app/modules';
 import { COMPANION_SHOWN_KEY, IPC } from '../../src/platform/contract';
+import { EXTENSIONS_KEY, NO_EXTENSIONS, type ExtensionStatus } from '../../src/context/extensions';
 import { PAUSE_NAMES, PAUSE_SCOPES, describePause, PAUSE_FIELDS } from '../../src/context/privacy';
+import { createAppCategory, parseHoldMs, systemWatch } from './context/appCategory';
 import { createContext } from './context/context';
+import { createVscodeShare, shareDir } from './context/vscodeShare';
 import { createMemory } from './context/memory';
 import { createFocus, parseMinuteMs } from './focus/focus';
 import { createFocusNotices } from './focus/notify';
@@ -89,9 +92,43 @@ if (!app.requestSingleInstanceLock()) {
       kv: db.kv,
       publish: (key, value) => hub.publish(key, value),
       say: (text) => hub.broadcast(IPC.say, { text }),
-      changed: () => tray?.refresh(),
+      changed: () => {
+        tray?.refresh();
+        appCategory.sync();
+        vscodeShare.sync();
+      },
       recording: (on) => hub.setRecording(on),
       memoryPaused: endConversation,
+    });
+
+    let extensions: ExtensionStatus = NO_EXTENSIONS;
+    const publishExtensions = (patch: Partial<ExtensionStatus>) => {
+      extensions = { ...extensions, ...patch };
+      hub.publish(EXTENSIONS_KEY, JSON.stringify(extensions));
+    };
+    publishExtensions({});
+
+    // Level 2: text VS Code hands over waits in the chat until the person presses Send. The socket exists only while its switch is on.
+    const vscodeShare = createVscodeShare({
+      dir: shareDir(process.env, process.getuid?.() ?? 0),
+      listening: () => context.privacy().vscode,
+      paused: () => context.paused('context'),
+      changed: (pending) => hub.broadcast(IPC.shareChanged, pending),
+      received: (share) => {
+        context.recordShare(share.lines);
+        companion.setShown(true);
+      },
+      state: (vscode) => publishExtensions({ vscode }),
+    });
+
+    // Level 1: the one word from the GNOME extension, read only while its switch is on and context is not paused.
+    const appCategory = createAppCategory({
+      watch: systemWatch(process.env),
+      wanted: () => context.privacy().appCategory && !context.paused('context'),
+      state: (appCategory) => publishExtensions({ appCategory }),
+      held: (word) => context.recordApp(word),
+      // The e2e cannot wait a minute for a category to hold.
+      holdMs: parseHoldMs(process.env['ORCA_E2E_APP_HOLD_MS']),
     });
 
     const windows = {
@@ -175,6 +212,8 @@ if (!app.requestSingleInstanceLock()) {
       reminders,
       openWorld: (route) => world.show(route),
       context,
+      appCategory,
+      share: vscodeShare,
       focus,
       memory,
       update: (key, value) => hub.update(key, value),
@@ -223,6 +262,7 @@ if (!app.requestSingleInstanceLock()) {
       context,
       focus,
       memory,
+      share: vscodeShare,
       openWorld,
       startupGreeting: (sender) => {
         const greet = greetPending && companion.owns(sender);
@@ -273,6 +313,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     voice.onChange(() => tray?.refresh());
     context.start();
+    appCategory.sync();
+    vscodeShare.sync();
     // Learns whether ORCA's shortcut is already set up, so the tray can offer to remove it. Only reads.
     void keybinding.status();
 
@@ -300,6 +342,8 @@ if (!app.requestSingleInstanceLock()) {
       clearInterval(pruning);
       assistant.stop();
       context.stop();
+      appCategory.stop();
+      vscodeShare.stop();
       focusScheduler.stop();
       voice.stop();
     });

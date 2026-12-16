@@ -1,0 +1,7 @@
+{
+  "uuid": "orca-app-category@orca.app",
+  "name": "ORCA app category",
+  "description": "Tells ORCA which kind of app is in front of you: code, terminal, browser, documents or other, and nothing else. While it is enabled, any program you run outside a sandbox can ask it for the same word, whether or not ORCA is running. Turn it off to stop that.",
+  "shell-version": ["50"],
+  "url": "https://github.com/daniella307307/Orca-avatar"
+}

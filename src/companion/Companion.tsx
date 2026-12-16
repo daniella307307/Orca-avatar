@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 // Direct imports, not the avatar index: that one also brings the router-bound FloatingMuse and the history store.
 import { useAvatarEngine } from '../avatar/engine/controller';
 import { MuseCanvasHost, MuseSurface } from '../avatar/MuseSurface';
@@ -11,7 +11,7 @@ import { CancelButton } from '../voice/CancelButton';
 import { voiceBubble } from '../voice/labels';
 import { MicButton } from '../voice/MicButton';
 import { useVoiceStatus } from '../voice/useVoiceStatus';
-import { ChatPanel } from './chat/ChatPanel';
+import { ChatPanel, useShare } from './chat/ChatPanel';
 import s from './Companion.module.css';
 
 /**
@@ -32,6 +32,11 @@ export function Companion() {
     if (!desktop) return;
     void desktop.companion.setExpanded(next).then(() => setExpanded(next));
   };
+
+  const waiting = useShare(desktop?.share);
+  useEffect(() => {
+    if (waiting) expand(true);
+  }, [waiting]);
 
   const setUpVoice = () => void desktop?.companion.openWorld('/voice');
 
@@ -77,7 +82,7 @@ function ExpandedCompanion({ desktop, twinName, state, onCollapse, onSetUpVoice 
         </button>
       </header>
       <FocusLine link={desktop.focus} tone="glass" className={s.chatFocusLine} />
-      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="companion" voice={{ link: desktop.voice, openSetup: onSetUpVoice }} context={desktop.context} focus={{ link: desktop.focus, openSettings: () => void desktop.companion.openWorld('/focus') }} memory={desktop.memory} openPrivacy={() => void desktop.companion.openWorld('/privacy')} />
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="companion" voice={{ link: desktop.voice, openSetup: onSetUpVoice }} context={desktop.context} focus={{ link: desktop.focus, openSettings: () => void desktop.companion.openWorld('/focus') }} memory={desktop.memory} share={desktop.share} openPrivacy={() => void desktop.companion.openWorld('/privacy')} />
       <MuseCanvasHost />
     </main>
   );

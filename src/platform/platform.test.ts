@@ -68,6 +68,7 @@ describe('platform detection', () => {
       },
       focus: { start: async () => undefined, end: async () => undefined, respond: async () => undefined, setCheckIns: async () => undefined, snooze: async () => undefined },
       memory: { list: async () => [], edit: async () => ({ ok: false, error: 'not-found' }), remove: async () => undefined, undo: async () => undefined, forgetAll: async () => undefined, onChange: () => () => undefined },
+      share: { pending: async () => null, discard: async () => undefined, onChange: () => () => undefined },
       onSay: () => () => undefined,
     };
     const p = detectPlatform({ orca: bridge });
@@ -78,6 +79,6 @@ describe('platform detection', () => {
   });
 
   it('lists exactly the keys the bridge needs', () => {
-    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'focus', 'memory', 'onSay']);
+    expect([...ORCA_BRIDGE_KEYS]).toEqual(['appInfo', 'storage', 'activity', 'claimOnce', 'startupGreeting', 'reminders', 'shortcut', 'onNavigate', 'chat', 'assistant', 'companion', 'voice', 'context', 'focus', 'memory', 'share', 'onSay']);
   });
 });

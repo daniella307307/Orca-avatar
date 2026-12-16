@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "ORCA app shell about you, with a reusable activity-driven 3D digital twin.",
   "author": "ORCA contributors <noreply@example.com>",
-  "homepage": "https://github.com/daniella307307/FUn_PROJECTS",
+  "homepage": "https://github.com/daniella307307/Orca-avatar",
   "main": "desktop/out/main.js",
   "desktopName": "com.orca.app.desktop",
   "license": "MIT",

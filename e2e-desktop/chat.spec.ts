@@ -88,7 +88,7 @@ test('she chats in the expanded companion, sets a reminder with a tool, and the 
   expect(open.y + open.height).toBe(compact.y + compact.height);
   await expect(
     page.getByText(
-      'Sent to Anthropic’s Claude: the chat so far, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.',
+      'Sent to Anthropic’s Claude: the chat so far with any text you send from VS Code and its language, ORCA’s instructions for her, what her tools read or change, and a note with the time and time zone, her name and yours if you set one, your mode and since when, any focus session you started, the kind of app in front of you if you turned that on, your memories, whether you spoke aloud, and whether memory is paused or mood guessing is off. Nothing else goes to Claude. History stays on this computer.',
     ),
   ).toBeVisible();
 

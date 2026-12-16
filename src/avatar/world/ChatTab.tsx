@@ -8,7 +8,7 @@ export function ChatTab({ desktop, twinName }: { desktop: DesktopCapabilities; t
   const navigate = useNavigate();
   return (
     <div className={s.chatTab}>
-      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="world" voice={{ link: desktop.voice, openSetup: () => navigate('/voice') }} context={desktop.context} focus={{ link: desktop.focus, openSettings: () => navigate('/focus') }} memory={desktop.memory} openPrivacy={() => navigate('/privacy')} />
+      <ChatPanel chat={desktop.chat} assistant={desktop.assistant} twinName={twinName} place="world" voice={{ link: desktop.voice, openSetup: () => navigate('/voice') }} context={desktop.context} focus={{ link: desktop.focus, openSettings: () => navigate('/focus') }} memory={desktop.memory} share={desktop.share} openPrivacy={() => navigate('/privacy')} />
     </div>
   );
 }
