@@ -1,7 +1,7 @@
 {
   "name": "orca-send-selection",
   "displayName": "Send selection to ORCA",
-  "description": "Sends the text you have selected, and the editor's language, to ORCA's chat on this computer. Nothing goes to Claude until you press Send in ORCA.",
+  "description": "Sends the text you have selected, and the editor's language, to ORCA's chat on this computer. Nothing goes to Claude, or to OpenRouter if you chose it, until you press Send in ORCA.",
   "version": "0.1.0",
   "publisher": "orca",
   "license": "MIT",

@@ -3,7 +3,7 @@ import { ModeControl } from '../../context/ModeControl';
 import { FocusControl } from '../../focus/FocusControl';
 import { useMemories } from '../../context/useMemories';
 import { describeShare, sharePreview, type Share } from '../../context/share';
-import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ChatProvider, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type ShareLink, type VoiceLink } from '../../platform/contract';
+import { CHAT_TEXT_MAX, type AssistantLink, type ChatLink, type ChatProblem, type ChatProvider, type ContextLink, type FocusLink, type MemoryLink, type OrcaWindow, type ShareLink, type VoiceLink } from '../../platform/contract';
 import { CancelButton } from '../../voice/CancelButton';
 import { voiceBubble } from '../../voice/labels';
 import { MicButton } from '../../voice/MicButton';
@@ -23,6 +23,12 @@ export function useChat(link: ChatLink): ChatState {
   useEffect(() => followChat(link, setState), [link]);
   return state;
 }
+
+/** Problems the chat settings can fix, so the line comes with a way there. An empty reply is fixed there only by picking another free model. */
+const FIXED_IN_SETTINGS: Readonly<Record<ChatProvider, ReadonlySet<ChatProblem>>> = {
+  claude: new Set(['no-credentials', 'no-model', 'auth', 'model', 'rejected']),
+  openrouter: new Set(['no-credentials', 'no-model', 'auth', 'model', 'not-free', 'rejected', 'empty']),
+};
 
 const SEND_ERRORS = {
   busy: 'She is still answering.',
@@ -63,19 +69,27 @@ const NOTICES: Readonly<Record<ChatProvider, string>> = {
   openrouter: `Sent to OpenRouter and to the company that runs the free model you picked: ${SENT} Whether they may log it or train on it depends on that company and on your OpenRouter privacy settings (openrouter.ai/settings/privacy). Nothing else goes to them. History stays on this computer.`,
 };
 
-/** Who answers, as main says. Asked again whenever the chat starts over, which every switch of provider does, and when settings close. */
-function useProvider(assistant: AssistantLink, chat: ChatLink, settings: boolean): ChatProvider {
-  const [provider, setProvider] = useState<ChatProvider>('claude');
+/**
+ * Who answers, as main says, or null while main is being asked. Asked again whenever the chat starts over, which every switch of
+ * provider does, and when settings close. Each ask forgets the last answer and only the newest answer counts, so the provider
+ * a switch left behind is never on screen.
+ */
+function useProvider(assistant: AssistantLink, chat: ChatLink, settings: boolean): ChatProvider | null {
+  const [provider, setProvider] = useState<ChatProvider | null>(null);
   useEffect(() => {
     if (settings) return;
-    let current = true;
-    const ask = () => void assistant.status().then((status) => current && setProvider(status.provider));
+    let latest = 0;
+    const ask = () => {
+      const asked = ++latest;
+      setProvider(null);
+      void assistant.status().then((status) => asked === latest && setProvider(status.provider));
+    };
     ask();
     const stop = chat.onEvent((event) => {
       if (event.type === 'reset') ask();
     });
     return () => {
-      current = false;
+      latest = -1;
       stop();
     };
   }, [assistant, chat, settings]);
@@ -119,7 +133,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
   const lines = visibleLines(state);
   const busy = state.turn !== null;
   const provider = useProvider(assistant, chat, settings);
-  const problem = state.problem && { said: PROBLEM_SAID[state.problem], plain: PROBLEM_PLAIN[provider][state.problem] };
+  const problem = state.problem && { said: PROBLEM_SAID[state.problem], plain: provider && PROBLEM_PLAIN[provider][state.problem] };
 
   // A message she could not answer comes back to the input, unless something new was typed meanwhile.
   useEffect(
@@ -189,7 +203,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
           <li className={s.problem} role="status">
             <p>{problem.said}</p>
             {problem.plain && <p className={s.plain}>{problem.plain}</p>}
-            {(state.problem === 'no-credentials' || state.problem === 'no-model' || state.problem === 'auth' || state.problem === 'model' || state.problem === 'rejected') && (
+            {state.problem && provider && FIXED_IN_SETTINGS[provider].has(state.problem) && (
               <button type="button" className={s.tool} onClick={() => setSettings(true)}>
                 Open chat settings
               </button>
@@ -198,7 +212,7 @@ export function ChatPanel({ chat, assistant, twinName, place, voice, context, fo
         )}
         {state.closed && !busy && <li className={s.closed}>Your next message starts a new chat, so what she forgot is not sent again.</li>}
       </ol>
-      <p className={s.notice}>{NOTICES[provider]}</p>
+      {provider && <p className={s.notice}>{NOTICES[provider]}</p>}
       <MicIndicator status={voiceStatus} className={s.micIndicator} />
       {voiceLine && (
         <p className={s.voiceLine} role="status">

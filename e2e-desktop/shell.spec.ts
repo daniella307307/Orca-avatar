@@ -85,6 +85,27 @@ test('the sidebar reaches the desktop pages, so voice can be turned on without t
   await expect(page.getByRole('switch', { name: /^Voice is/ })).toBeVisible();
 });
 
+test('the bottom bar stays readable down to the narrowest world window, every link reachable by name', async () => {
+  shell = await launchShell();
+  const page = await worldPage(shell.app);
+  await openRoute(page, '/diary');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const names = ['Me', 'Diary', 'Dreams', /^Inbox/, 'Voice', 'Focus', 'Memory', 'Privacy', /^Muse/];
+  for (const width of [360, 480, 800]) {
+    await shell.app.evaluate(({ BrowserWindow }, w) => {
+      const world = BrowserWindow.getAllWindows().find((win) => !win.webContents.getURL().includes('companion'));
+      world?.setContentSize(w, 720);
+    }, width);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    // What each link shows fits inside it, so no two labels run into each other.
+    const spill = await nav.getByRole('link').evaluateAll((links) => links.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent));
+    expect([width, spill]).toEqual([width, []]);
+    for (const name of names) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await nav.getByRole('link', { name: 'Privacy' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Privacy/);
+});
+
 /** Both windows must hold to the same isolation rules. Each test runs on a fresh launch. */
 const pages = [
   { name: 'world', route: '/', open: worldPage },

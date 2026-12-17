@@ -16,6 +16,33 @@ export function sseResponse(pieces: readonly string[], { hang = false, signal }:
   return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
+/**
+ * An SSE body sent over time: a number waits that many milliseconds (fake timers in tests), a string is sent.
+ * It stays open after the last step until `signal` aborts, which errors it as fetch does.
+ */
+export function timedResponse(steps: readonly (string | number)[], signal: AbortSignal | undefined): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal?.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')), { once: true });
+      void (async () => {
+        for (const step of steps) {
+          if (signal?.aborted) return;
+          if (typeof step === 'number') await new Promise((resolve) => setTimeout(resolve, step));
+          else controller.enqueue(encoder.encode(step));
+        }
+      })();
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+/** An answer that never comes: it waits until `signal` aborts, then fails as fetch does. */
+export const neverAnswers = (signal: AbortSignal | undefined): Promise<Response> =>
+  new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }));
+
+export const KEEP_ALIVE = ': OPENROUTER PROCESSING\n\n';
+
 export const data = (chunk: unknown): string => `data: ${JSON.stringify(chunk)}\n\n`;
 export const DONE = 'data: [DONE]\n\n';
 

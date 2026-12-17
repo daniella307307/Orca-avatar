@@ -195,10 +195,46 @@ export interface OpenRouterProviderOptions {
   readonly log?: Pick<Console, 'warn'>;
 }
 
-/** Fetch's own failures sorted: the turn was stopped, or the connection failed. */
-function failure(error: unknown, signal: AbortSignal): ProviderError {
+/** The longest wait for OpenRouter to answer at all. It sends keep-alives while the model starts, so its answer comes before the model's first word: this long with none is a dead connection or a stuck host. */
+export const FIRST_BYTE_MS = 45_000;
+
+/** The longest wait between two `data:` lines, keep-alives not counted: past a busy free model's slow start, and short of leaving her stuck. */
+export const IDLE_MS = 90_000;
+
+/** A wait that gives up: aborts the request once nothing has come for the time it was last armed with. */
+interface Deadline {
+  readonly signal: AbortSignal;
+  /** What it last waited for, once it gave up. */
+  readonly expired: string | null;
+  arm(ms: number, waitingFor: string): void;
+  clear(): void;
+}
+
+function deadline(stop: AbortSignal): Deadline {
+  const giveUp = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired: string | null = null;
+  return {
+    signal: AbortSignal.any([stop, giveUp.signal]),
+    get expired() {
+      return expired;
+    },
+    arm(ms, waitingFor) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        expired = `OpenRouter ${waitingFor} for ${ms / 1000} s`;
+        giveUp.abort();
+      }, ms);
+    },
+    clear: () => clearTimeout(timer),
+  };
+}
+
+/** Fetch's own failures sorted: the turn was stopped, the wait gave up, or the connection failed. */
+function failure(error: unknown, signal: AbortSignal, expired: string | null): ProviderError {
   if (error instanceof ProviderError) return error;
   if (signal.aborted) return new ProviderError('stopped', 'stopped', { cause: error });
+  if (expired !== null) return new ProviderError('unavailable', expired, { cause: error });
   return new ProviderError('offline', `OpenRouter connection failed (${error instanceof Error ? error.name : 'unknown'})`, { cause: error });
 }
 
@@ -206,19 +242,23 @@ function failure(error: unknown, signal: AbortSignal): ProviderError {
 export function createOpenRouterProvider({ model, key, baseUrl, fetch: send = fetch, log = console }: OpenRouterProviderOptions): Provider {
   return {
     async reply(request, { signal, onText }) {
+      const wait = deadline(signal);
+      wait.arm(FIRST_BYTE_MS, 'answered nothing');
       try {
         const response = await send(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...TITLE_HEADER },
           body: JSON.stringify(requestBody(model, request)),
-          signal,
+          signal: wait.signal,
         });
+        wait.arm(IDLE_MS, 'sent nothing');
         if (!response.ok || response.body === null) {
           const body: unknown = await response.json().catch(() => null);
           throw new ProviderError(problemForStatus(response.status), `OpenRouter HTTP ${response.status}${codeOf(body)}`);
         }
         const gathered: Gathered = { text: '', calls: new Map(), finish: null, usage: null };
         for await (const data of dataLines(response.body)) {
+          wait.arm(IDLE_MS, 'sent nothing');
           if (data.trim() === '[DONE]') return reply(gathered);
           let chunk: unknown;
           try {
@@ -233,9 +273,11 @@ export function createOpenRouterProvider({ model, key, baseUrl, fetch: send = fe
         if (gathered.finish !== null) return reply(gathered);
         throw new ProviderError('failed', 'OpenRouter stream ended early');
       } catch (error) {
-        const problem = failure(error, signal);
+        const problem = failure(error, signal, wait.expired);
         if (problem.problem !== 'stopped') log.warn(`[orca] an OpenRouter request failed: ${problem.message}`);
         throw problem;
+      } finally {
+        wait.clear();
       }
     },
   };
@@ -259,11 +301,12 @@ export function freeModels(raw: unknown): OpenRouterModel[] {
 
 const LIST_TIMEOUT_MS = 20_000;
 
-/** The free models that take tools. Asked only when the person opens the picker or presses Refresh, and without the key. */
-export async function listFreeModels({ baseUrl, fetch: send = fetch }: { readonly baseUrl: string; readonly fetch?: Fetch }): Promise<OpenRouterModelsResult> {
+/** The free models that take tools, asked without the key. */
+export async function listFreeModels({ baseUrl, fetch: send = fetch, signal }: { readonly baseUrl: string; readonly fetch?: Fetch; readonly signal?: AbortSignal }): Promise<OpenRouterModelsResult> {
   let response: Response;
   try {
-    response = await send(`${baseUrl}/models?supported_parameters=tools`, { headers: TITLE_HEADER, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+    const timeout = AbortSignal.timeout(LIST_TIMEOUT_MS);
+    response = await send(`${baseUrl}/models?supported_parameters=tools`, { headers: TITLE_HEADER, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch {
     return { ok: false, problem: 'offline' };
   }

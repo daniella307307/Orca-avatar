@@ -183,6 +183,23 @@ describe('the chat', () => {
     expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
   });
 
+  it('says the model sent nothing when a reply was empty, and points to the settings to pick another', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat, fakeAssistant({ provider: 'openrouter' }).assistant);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'empty', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText(/The model sent back an empty reply\. Send the message again, or pick another free model/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
+    expect(input().value).toBe('Hi');
+  });
+
+  it('says when the picked model is no longer free, and points to the settings to pick a free one', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat, fakeAssistant({ provider: 'openrouter' }).assistant);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'not-free', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText(/no longer on OpenRouter’s list of free models that can use her tools, so ORCA sent nothing to it\. It may have a price now, or have been removed\. Pick another free model/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open chat settings' })).toBeTruthy();
+  });
+
   it('gives the message back every time, the same message twice included', async () => {
     const { chat, calls, emit } = fakeChat();
     await show(chat);
@@ -249,6 +266,48 @@ describe('the chat', () => {
     await assistant.setProvider('claude');
     await emit({ type: 'reset', view: { entries: [], turn: null, closed: false } });
     expect(screen.getByText(/^Sent to Anthropic’s Claude:/)).toBeTruthy();
+  });
+
+  it('names no provider, not even for a moment, until main says which one answers', async () => {
+    const { chat, emit } = fakeChat();
+    const { assistant } = fakeAssistant({ provider: 'openrouter' });
+    let answer: (status: AssistantStatus) => void = () => {};
+    const held: AssistantLink = { ...assistant, status: () => new Promise((resolve) => (answer = resolve)) };
+    await show(chat, held);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'offline', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText('I can’t get through from here right now.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Claude|Anthropic|OpenRouter/);
+    await act(async () => answer(await assistant.status()));
+    expect(screen.getByText(/^Sent to OpenRouter and to the company that runs the free model you picked:/)).toBeTruthy();
+    expect(screen.getByText(/could not connect to OpenRouter/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Claude|Anthropic/);
+  });
+
+  it('forgets the old provider when the chat starts over, so a switch never shows the one it left', async () => {
+    const { chat, emit } = fakeChat();
+    const { assistant } = fakeAssistant({ provider: 'claude' });
+    const answers: ((status: AssistantStatus) => void)[] = [];
+    const held: AssistantLink = { ...assistant, status: () => new Promise((resolve) => answers.push(resolve)) };
+    await show(chat, held);
+    const before = await assistant.status();
+    await act(async () => answers[0]!(before));
+    expect(screen.getByText(/^Sent to Anthropic’s Claude:/)).toBeTruthy();
+    await assistant.setProvider('openrouter');
+    await emit({ type: 'reset', view: { entries: [], turn: null, closed: false } });
+    await emit({ type: 'reset', view: { entries: [], turn: null, closed: false } });
+    expect(document.body.textContent).not.toMatch(/Claude|Anthropic|OpenRouter/);
+    await act(async () => answers[2]!(await assistant.status()));
+    await act(async () => answers[1]!(before));
+    expect(screen.getByText(/^Sent to OpenRouter and to the company that runs the free model you picked:/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Claude|Anthropic/);
+  });
+
+  it('offers the chat settings for an empty reply only when another free model could fix it', async () => {
+    const { chat, emit } = fakeChat();
+    await show(chat);
+    await emit({ type: 'settled', view: { entries: [], turn: null, closed: false }, problem: 'empty', returned: { text: 'Hi', to: 'companion' } });
+    expect(screen.getByText('Claude sent back an empty reply. Send the message again.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open chat settings' })).toBeNull();
   });
 
   describe('once she forgot something', () => {

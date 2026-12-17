@@ -45,8 +45,8 @@ export interface EngineDeps {
 export interface ConversationEngine {
   /** What a window opening now shows, numbered with the last event it holds. */
   view(): ChatSnapshot;
-  /** Tells every window the conversation shown changed, as after a model change. */
-  refresh(): void;
+  /** Settles a running turn, then tells every window the conversation shown changed, as after a model change. */
+  refresh(): Promise<void>;
   /**
    * Starts a turn and returns at once; the reply arrives as events. A spoken turn asks for a reply short enough to hear. `share` is text from VS Code that goes with this message, which then needs no words of its own.
    * `onReturned` runs if this turn hands the message back to the input, before the windows hear it settled; a refused send starts no turn and never calls it.
@@ -157,8 +157,11 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
       sent.push(message);
       kept.push({ role: message.role, content: JSON.stringify(message.content), display: display && display.length > 0 ? JSON.stringify(display) : null, usage: usage === null ? null : JSON.stringify(usage) });
     };
+    /** Whether anything of hers is on screen this turn: words, or a line saying what a tool did. */
+    let showed = false;
     const assistant = (content: Anthropic.Beta.BetaContentBlockParam[], usage: unknown) => {
       const said = replyText(content);
+      if (said) showed = true;
       keep({ role: 'assistant', content }, said ? [{ kind: 'reply', text: said }] : null, usage);
     };
 
@@ -232,12 +235,14 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
           if (results.some((r) => r.closesConversation)) closeOrOwe(() => table.close(row.id, clock()));
           const notes = results.flatMap(({ note, memoryId }) => (note === null ? [] : [{ kind: 'action' as const, text: note, ...(memoryId === undefined ? {} : { memoryId }) }]));
           for (const [i, note] of notes.entries()) publish({ type: 'action', entry: { id: `pending-${startedAt}-${requests}-${i}`, ...note } });
+          if (notes.length > 0) showed = true;
           keep({ role: 'user', content: results.map(({ result }) => result) }, notes);
           continue rounds;
         }
       }
-      // end_turn, stop_sequence, and a tool_use reply without a call.
-      assistant(reply.content, reply.rawUsage);
+      // end_turn, stop_sequence, and a tool_use reply without a call. One with no words is not kept, and is a problem only if she showed nothing at all.
+      if (replyText(reply.content)) assistant(reply.content, reply.rawUsage);
+      else if (!showed) outcome = 'empty';
       break;
     }
 
@@ -257,7 +262,10 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
 
   return {
     view: () => ({ ...shown(), seq }),
-    refresh: () => publish({ type: 'reset', view: shown() }),
+    async refresh() {
+      await settle();
+      publish({ type: 'reset', view: shown() });
+    },
     send(raw, mode, share = null, onReturned) {
       if (running) return { ok: false, error: 'busy' };
       if (raw.length > CHAT_TEXT_MAX) return { ok: false, error: 'too-long' };
@@ -282,7 +290,8 @@ export function createEngine(deps: EngineDeps): ConversationEngine {
           const view = readable();
           // Unreadable, the conversation may not show her reply: a finished turn counts as failed, and the message goes back.
           const problem = outcome !== 'done' ? outcome : view === null ? 'failed' : null;
-          const back = kept && view !== null ? null : returned;
+          // An empty reply asks for the message again. Only failed tool calls show nothing, so sending it again repeats nothing.
+          const back = kept && view !== null && outcome !== 'empty' ? null : returned;
           if (back) onReturned?.();
           publish({ type: 'settled', view, problem, returned: back });
         })

@@ -9,7 +9,7 @@ import type { ChatEvent } from '../../../src/platform/contract';
 import type { Share } from '../../../src/context/share';
 import { createReminders, type Reminders } from '../reminders/scheduler';
 import { openDatabase, type Database } from '../state/db';
-import { createAssistant, OPENROUTER_KEY, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
+import { createAssistant, FREE_CHECK_MS, OPENROUTER_KEY, profileNames, PRUNE_EVERY_MS, type Assistant, type AssistantDeps } from './assistant';
 import { BUILTIN_ITEMS } from '../../../src/wardrobe/builtins';
 import { createCredentials, savedSecret, type Keyring } from './credentials';
 import { data, DONE, fakeFetch, finishChunk, sseResponse, textChunk, type SentRequest } from './openrouterFake';
@@ -228,6 +228,117 @@ describe('chatting through OpenRouter', () => {
     events = [];
     expect(await assistant.setProvider('nobody')).toMatchObject({ provider: 'openrouter' });
     expect(events).toEqual([]);
+  });
+
+  describe('switched while she is answering', () => {
+    const halfway = () => {
+      openRouter = fakeFetch((request, _i, signal) =>
+        request.url.includes('/models') ? Response.json(MODELS) : sseResponse([textChunk('I was saying')], { hang: true, signal }),
+      );
+      assistant.stop();
+      assistant = createAssistant(deps());
+    };
+    const startAnswering = async () => {
+      await setUp();
+      assistant.send('Tell me a story', mode);
+      await vi.waitUntil(() => events.some((e) => e.type === 'streaming' && e.text === 'I was saying'));
+      events = [];
+    };
+
+    it('stops the reply before the switch, keeps what she had said with the old chat, and shows the new one empty', async () => {
+      halfway();
+      await startAnswering();
+      expect(await assistant.setProvider('claude')).toMatchObject({ provider: 'claude' });
+      expect(events.map((e) => e.type)).toEqual(['settled', 'reset']);
+      expect(events[0]).toMatchObject({ problem: 'stopped', returned: null });
+      expect(events[1]).toMatchObject({ view: { entries: [], turn: null } });
+      expect(assistant.send('Hi', mode)).toEqual({ ok: true });
+      await assistant.engine.idle();
+      await assistant.setProvider('openrouter');
+      expect(assistant.engine.view().entries.map((e) => e.text)).toEqual(['Tell me a story', 'I was saying']);
+    });
+
+    it('stops the reply when another free model is picked too', async () => {
+      halfway();
+      MODELS.data.push({ id: 'vendor/other:free', name: 'Other (free)', pricing: { prompt: '0', completion: '0' } });
+      try {
+        await startAnswering();
+        await assistant.openRouterModels();
+        expect(await assistant.setOpenRouterModel('vendor/other:free')).toMatchObject({ ok: true });
+        expect(events.map((e) => e.type)).toEqual(['settled', 'reset']);
+        expect(assistant.send('Hi', mode)).toEqual({ ok: true });
+      } finally {
+        MODELS.data.pop();
+      }
+    });
+  });
+
+  describe('a model picked while free, without :free in its id', () => {
+    let now: number;
+    let zeroPrice: string;
+    let listAnswer: () => Response;
+    const zero = () => ({ data: [{ id: 'vendor/zero', name: 'Zero', pricing: { prompt: zeroPrice, completion: zeroPrice } }, ...MODELS.data] });
+    const lists = () => openRouter.requests.filter((r) => r.url.includes('/models')).length;
+    const chats = () => openRouter.requests.filter((r) => r.url.endsWith('/chat/completions')).length;
+    const restart = () => {
+      assistant.stop();
+      assistant = createAssistant({ ...deps(), clock: () => now });
+    };
+    async function talk() {
+      assistant.send('Hi', mode);
+      await assistant.engine.idle();
+      return events.filter((e) => e.type === 'settled').at(-1)!;
+    }
+
+    beforeEach(async () => {
+      now = Date.UTC(2026, 11, 17, 9);
+      zeroPrice = '0';
+      listAnswer = () => Response.json(zero());
+      openRouter = fakeFetch((request) => (request.url.includes('/models') ? listAnswer() : sseResponse([textChunk('Hello.'), finishChunk('stop'), DONE])));
+      restart();
+      await assistant.setProvider('openrouter');
+      await assistant.saveOpenRouterKey(OR_KEY);
+      await assistant.openRouterModels();
+      await assistant.setOpenRouterModel('vendor/zero');
+    });
+
+    it('is checked against a list at most an hour old before a turn, and refused once it has a price', async () => {
+      expect(await talk()).toMatchObject({ problem: null });
+      now += FREE_CHECK_MS - 1;
+      expect(await talk()).toMatchObject({ problem: null });
+      expect([lists(), chats()]).toEqual([1, 2]);
+      zeroPrice = '0.000001';
+      now += 1;
+      expect(await talk()).toMatchObject({ problem: 'not-free', returned: { text: 'Hi' } });
+      expect([lists(), chats()]).toEqual([2, 2]);
+      expect(await talk()).toMatchObject({ problem: 'not-free' });
+      expect([lists(), chats()]).toEqual([2, 2]);
+    });
+
+    it('is refused at once when the picker’s own list no longer offers it free', async () => {
+      zeroPrice = '0.000001';
+      await assistant.openRouterModels();
+      expect(await talk()).toMatchObject({ problem: 'not-free' });
+      expect(chats()).toBe(0);
+    });
+
+    it('is checked once after a restart, and sends nothing when the list cannot be had', async () => {
+      restart();
+      listAnswer = () => new Response('busy', { status: 503 });
+      expect(await talk()).toMatchObject({ problem: 'unavailable', returned: { text: 'Hi' } });
+      listAnswer = () => Response.json(zero());
+      expect(await talk()).toMatchObject({ problem: null });
+      expect(await talk()).toMatchObject({ problem: null });
+      expect([lists(), chats()]).toEqual([3, 2]);
+    });
+
+    it('never costs a list fetch when the id ends in :free', async () => {
+      await assistant.setOpenRouterModel('vendor/model:free');
+      restart();
+      now += 10 * FREE_CHECK_MS;
+      expect(await talk()).toMatchObject({ problem: null });
+      expect([lists(), chats()]).toEqual([1, 1]);
+    });
   });
 
   it('refuses a key that is not one, an Anthropic key included, and stores none without a keyring', async () => {

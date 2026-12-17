@@ -142,9 +142,13 @@ export type ChatProblem =
   | 'rate-limit'
   | 'unavailable'
   | 'model'
+  /** The OpenRouter model picked is no longer among the free ones, so nothing was sent to it. */
+  | 'not-free'
   /** Anthropic refused the request as invalid (400): sending it again will not help, another model might. */
   | 'rejected'
   | 'refused'
+  /** The model ended her reply with no words and no action, so nothing of hers showed. */
+  | 'empty'
   | 'cut-short'
   | 'full'
   | 'tool-limit'

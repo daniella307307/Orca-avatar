@@ -8,7 +8,7 @@ When ORCA asks, it tells ORCA one word for the app that has focus: `code`, `term
 
 When ORCA itself has focus, the word does not change, so chatting with her keeps the last category.
 
-ORCA sends the word to Claude as one line of the note that goes with each message you send her. That note is saved with the conversation and deleted with it, so words already in a chat's notes still go with that chat's later messages after you turn the switch off, until a new chat starts. A word that stays for a minute also joins ORCA's context log, which keeps the last 20 context events until you press Clear on the Privacy page. ORCA's Privacy page says the same.
+ORCA sends the word to Claude, or to OpenRouter if you chose it, as one line of the note that goes with each message you send her. That note is saved with the conversation and deleted with it, so words already in a chat's notes still go with that chat's later messages after you turn the switch off, until a new chat starts. A word that stays for a minute also joins ORCA's context log, which keeps the last 20 context events until you press Clear on the Privacy page. ORCA's Privacy page says the same.
 
 ## What it exposes, and to whom
 

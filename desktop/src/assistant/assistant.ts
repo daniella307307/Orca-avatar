@@ -31,7 +31,7 @@ import { createEngine, type ConversationEngine, type NoProvider } from './engine
 import type { ConversationTable } from './history';
 import type { Names, Prefix, TurnMode } from './prompt';
 import { createOpenRouterProvider, listFreeModels, type Fetch } from './openrouter';
-import type { Provider } from './provider';
+import { ProviderError, type Provider } from './provider';
 import type { ToolDeps } from './tools';
 import { createWardrobeEditor } from './wardrobe';
 
@@ -49,6 +49,9 @@ export const OPENROUTER_KEY = 'shell.assistant.openrouter.key';
 const OPENROUTER_KEY_SHAPE = /^(?!sk-ant-)[\x21-\x7e]{8,512}$/;
 
 export const DEFAULT_RETENTION: RetentionDays = 30;
+
+/** How old the free list may be when a turn checks that a model picked without `:free` in its id is still free. */
+export const FREE_CHECK_MS = 60 * 60 * 1000;
 
 /** Retention is checked this often while ORCA runs, so a conversation goes within the hour after its time is up, chat or no chat. */
 export const PRUNE_EVERY_MS = 60 * 60 * 1000;
@@ -139,8 +142,32 @@ export function createAssistant(deps: AssistantDeps): Assistant {
   const openRouterModel = (): string | null => kv.get(KEYS.openRouterModel);
   /** The model a new conversation is bound to. A different provider is a different model, so a switch starts a new chat. */
   const binding = (): string => (chosen() === 'openrouter' ? `openrouter:${openRouterModel() ?? ''}` : model());
-  /** The free models in the list main last fetched: the only ones a page may pick. */
-  let offered: ReadonlySet<string> = new Set();
+  /** The free models in the list main last fetched, and when: the only ones a page may pick, and what a turn checks against. */
+  let offered: { readonly ids: ReadonlySet<string>; readonly at: number } | null = null;
+  const fetchFreeList = async (signal?: AbortSignal): Promise<OpenRouterModelsResult> => {
+    const listed = await listFreeModels({ baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch, signal });
+    if (listed.ok) offered = { ids: new Set(listed.models.map((m) => m.id)), at: clock() };
+    return listed;
+  };
+  /**
+   * Refuses a request to a model that may have stopped being free. A `:free` id is free by name and costs no check. Any other
+   * is looked up in the free list, fetched again once it is an hour old, so a price set after the pick is caught within the hour.
+   */
+  const confirmFree = async (id: string, signal: AbortSignal): Promise<void> => {
+    if (id.endsWith(':free')) return;
+    if (offered === null || clock() - offered.at >= FREE_CHECK_MS) {
+      const listed = await fetchFreeList(signal);
+      if (signal.aborted) throw new ProviderError('stopped', 'stopped');
+      if (!listed.ok) throw new ProviderError(listed.problem, 'the free model list could not be fetched');
+    }
+    if (!offered?.ids.has(id)) throw new ProviderError('not-free', 'the chosen model is no longer free');
+  };
+  const freeOnly = (id: string, provider: Provider): Provider => ({
+    async reply(request, options) {
+      await confirmFree(id, options.signal);
+      return provider.reply(request, options);
+    },
+  });
   const retentionDays = (): RetentionDays => {
     const days = Number(kv.get(KEYS.retention));
     return isRetention(days) ? days : DEFAULT_RETENTION;
@@ -159,7 +186,7 @@ export function createAssistant(deps: AssistantDeps): Assistant {
       if (key === null) return 'no-credentials';
       const id = openRouterModel();
       if (id === null) return 'no-model';
-      return cached(key, binding(), () => createOpenRouterProvider({ model: id, key, baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch }));
+      return cached(key, binding(), () => freeOnly(id, createOpenRouterProvider({ model: id, key, baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch })));
     }
     const client = credentials.client();
     if (!client) {
@@ -218,11 +245,14 @@ export function createAssistant(deps: AssistantDeps): Assistant {
     openRouter: { keySaved: openRouterKey.saved(), model: openRouterModel() },
   });
 
-  /** Runs a settings change; if it changed the model new conversations are bound to, the chat shown starts over. */
-  const rebinding = (change: () => void) => {
+  /**
+   * Runs a settings change. If it changed the model new conversations are bound to, a reply still running is stopped, so it
+   * settles in the chat it belongs to, and then the chat shown starts over.
+   */
+  const rebinding = async (change: () => void) => {
     const before = binding();
     change();
-    if (binding() !== before) engine.refresh();
+    if (binding() !== before) await engine.refresh();
   };
 
   const fresh = async () => {
@@ -286,11 +316,11 @@ export function createAssistant(deps: AssistantDeps): Assistant {
     },
     async setModel(raw) {
       if (!isChatModel(raw)) return { ok: false, error: 'bad-model' };
-      rebinding(() => (raw === DEFAULT_MODEL ? kv.remove(KEYS.model) : kv.set(KEYS.model, raw)));
+      await rebinding(() => (raw === DEFAULT_MODEL ? kv.remove(KEYS.model) : kv.set(KEYS.model, raw)));
       return { ok: true, status: await fresh() };
     },
     async setProvider(raw) {
-      if (isChatProvider(raw)) rebinding(() => (raw === 'claude' ? kv.remove(KEYS.provider) : kv.set(KEYS.provider, raw)));
+      if (isChatProvider(raw)) await rebinding(() => (raw === 'claude' ? kv.remove(KEYS.provider) : kv.set(KEYS.provider, raw)));
       return fresh();
     },
     async saveOpenRouterKey(raw) {
@@ -306,14 +336,10 @@ export function createAssistant(deps: AssistantDeps): Assistant {
       console.info('[orca] removed the saved OpenRouter key');
       return fresh();
     },
-    async openRouterModels() {
-      const listed = await listFreeModels({ baseUrl: deps.openRouter.baseUrl, fetch: deps.openRouter.fetch });
-      if (listed.ok) offered = new Set(listed.models.map((m) => m.id));
-      return listed;
-    },
+    openRouterModels: () => fetchFreeList(),
     async setOpenRouterModel(raw) {
-      if (typeof raw !== 'string' || !offered.has(raw)) return { ok: false, error: 'bad-model' };
-      rebinding(() => kv.set(KEYS.openRouterModel, raw));
+      if (typeof raw !== 'string' || !offered?.ids.has(raw)) return { ok: false, error: 'bad-model' };
+      await rebinding(() => kv.set(KEYS.openRouterModel, raw));
       return { ok: true, status: await fresh() };
     },
   };

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import type Anthropic from '@anthropic-ai/sdk';
-import { describe, expect, it, vi } from 'vitest';
-import { createOpenRouterProvider, freeModels, listFreeModels, OPENROUTER_URL, openRouterUrl, problemForStatus, requestBody, toMessages } from './openrouter';
-import { data, DONE, fakeFetch, finishChunk, sseResponse, textChunk } from './openrouterFake';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOpenRouterProvider, FIRST_BYTE_MS, freeModels, IDLE_MS, listFreeModels, OPENROUTER_URL, openRouterUrl, problemForStatus, requestBody, toMessages } from './openrouter';
+import { data, DONE, fakeFetch, finishChunk, KEEP_ALIVE, neverAnswers, sseResponse, textChunk, timedResponse } from './openrouterFake';
 import { frozenPrefix, PERSONA } from './prompt';
 import { ProviderError, type ProviderRequest } from './provider';
 import { runTool, type ToolDeps } from './tools';
@@ -219,6 +219,75 @@ describe('the streamed reply', () => {
     const controller = new AbortController();
     controller.abort();
     await expect(run(replying([DONE]).provider, controller.signal)).rejects.toMatchObject({ problem: 'stopped' });
+  });
+});
+
+describe('a model that stalls', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  const answering = (answer: (signal: AbortSignal | undefined) => Response | Promise<Response>) => {
+    vi.useFakeTimers();
+    const warn = vi.fn();
+    const fake = fakeFetch((_request, _i, signal) => answer(signal));
+    const provider = createOpenRouterProvider({ model: 'vendor/model:free', key: KEY, baseUrl: BASE, fetch: fake.send, log: { warn } });
+    const seen: string[] = [];
+    const reply = run(provider, undefined, (t) => seen.push(t));
+    reply.catch(() => {});
+    return { reply, seen, warn };
+  };
+  /** Whether the reply has settled after `ms` of fake time. */
+  const settledAfter = async (reply: Promise<unknown>, ms: number) => {
+    let settled = false;
+    void reply.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return settled;
+  };
+
+  it('ends the turn as unavailable when only keep-alives come, however many', async () => {
+    const keepAlives = Array.from({ length: 100 }, () => [10_000, KEEP_ALIVE]).flat();
+    const { reply, warn } = answering((signal) => timedResponse(keepAlives, signal));
+    expect(await settledAfter(reply, IDLE_MS - 1)).toBe(false);
+    expect(await settledAfter(reply, 1)).toBe(true);
+    await expect(reply).rejects.toMatchObject({ problem: 'unavailable' });
+    expect(JSON.stringify(warn.mock.calls)).toContain(`sent nothing for ${IDLE_MS / 1000} s`);
+  });
+
+  it('ends the turn as unavailable when the reply stops partway, keep-alives or not', async () => {
+    const { reply, seen } = answering((signal) => timedResponse([textChunk('I was saying'), 5_000, KEEP_ALIVE, 30_000, KEEP_ALIVE], signal));
+    expect(await settledAfter(reply, IDLE_MS - 1)).toBe(false);
+    expect(await settledAfter(reply, 1)).toBe(true);
+    await expect(reply).rejects.toMatchObject({ problem: 'unavailable' });
+    expect(seen).toEqual(['I was saying']);
+  });
+
+  it('waits as long as data keeps coming, however slowly in all', async () => {
+    const slow = [KEEP_ALIVE, IDLE_MS - 1_000, textChunk('Slow'), IDLE_MS - 1_000, textChunk(' but'), IDLE_MS - 1_000, textChunk(' there.'), finishChunk('stop'), DONE];
+    const { reply } = answering((signal) => timedResponse(slow, signal));
+    expect(await settledAfter(reply, 3 * IDLE_MS)).toBe(true);
+    await expect(reply).resolves.toMatchObject({ content: [{ type: 'text', text: 'Slow but there.' }] });
+  });
+
+  it('ends the turn as unavailable when not one byte comes back', async () => {
+    const { reply, warn } = answering(neverAnswers);
+    expect(await settledAfter(reply, FIRST_BYTE_MS - 1)).toBe(false);
+    expect(await settledAfter(reply, 1)).toBe(true);
+    await expect(reply).rejects.toMatchObject({ problem: 'unavailable' });
+    expect(JSON.stringify(warn.mock.calls)).toContain(`answered nothing for ${FIRST_BYTE_MS / 1000} s`);
+  });
+
+  it('still stops at once when the turn is stopped while it waits', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const fake = fakeFetch((_request, _i, signal) => neverAnswers(signal));
+    const provider = createOpenRouterProvider({ model: 'm', key: KEY, baseUrl: BASE, fetch: fake.send, log: { warn: () => {} } });
+    const reply = run(provider, controller.signal);
+    reply.catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    controller.abort();
+    await expect(reply).rejects.toMatchObject({ problem: 'stopped' });
   });
 });
 

@@ -497,6 +497,36 @@ describe('turns that end early', () => {
     expect(settled()).toMatchObject({ problem: 'stopped', returned: { text: 'Hello', to: 'companion' }, view: { entries: [] } });
   });
 
+  it('says the model sent nothing when a reply has no text and no tool call, stores nothing and gives the message back', async () => {
+    boot(steps(reply(thinking(0)), reply(text('Hi again.'))));
+    expect(await say('Hello?')).toMatchObject({ problem: 'empty', returned: { text: 'Hello?', to: 'companion' }, view: { entries: [] } });
+    expect(db.conversations.messages(db.conversations.latest()!.id)).toEqual([]);
+    expect(await say('Hello?')).toMatchObject({ problem: null });
+    expect(shown()).toEqual([
+      ['user', 'Hello?'],
+      ['reply', 'Hi again.'],
+    ]);
+  });
+
+  it('is no problem when her tools already showed what she did, and stores no empty reply after them', async () => {
+    boot(steps({ content: [toolUse('toolu_1', 'list_reminders', {})], stopReason: 'tool_use' }, reply()));
+    expect(await say('What reminders do I have?')).toMatchObject({ problem: null, returned: null });
+    expect(shown()).toEqual([
+      ['user', 'What reminders do I have?'],
+      ['action', 'Checked your reminders'],
+    ]);
+    const stored = db.conversations.messages(db.conversations.latest()!.id);
+    expect(stored.map((m) => m.role)).toEqual(['user', 'system', 'assistant', 'user']);
+  });
+
+  it('says the model sent nothing when her only tool call showed nothing, keeps the call with its result and gives the message back', async () => {
+    boot(steps({ content: [toolUse('toolu_1', 'add_reminder', { text: 'Stretch' })], stopReason: 'tool_use' }, reply()));
+    expect(await say('Remind me to stretch')).toMatchObject({ problem: 'empty', returned: { text: 'Remind me to stretch', to: 'companion' } });
+    expect(shown()).toEqual([['user', 'Remind me to stretch']]);
+    const stored = db.conversations.messages(db.conversations.latest()!.id);
+    expect(stored.map((m) => m.role)).toEqual(['user', 'system', 'assistant', 'user']);
+  });
+
   it('reports a failed request as its problem', async () => {
     boot(steps(new ProviderError('offline', 'APIConnectionError')));
     expect(await say('Are you there?')).toMatchObject({ problem: 'offline', returned: { text: 'Are you there?', to: 'companion' } });

@@ -39,7 +39,7 @@ Like the reminder scheduler: one timer aimed at the policy's next time and re-ar
 
 Her line is a main-owned key, so every window has it in its first snapshot and follows changes with no new channel: low in the compact companion, below her face and above her buttons, above the expanded chat, and at the top of every world page. It carries its own buttons (**Keep going** and **Take a break** at the planned end; **Take a break**, **Keep going** and **No more today** for a check-in) and goes away when it is answered in any window, or the session ends. An answer names the line's `id`, so a button on a line that was answered, replaced or belongs to an ended session does nothing, and main takes only an answer the showing line offers. When her companion is not shown, the same buttons go on a desktop notification (GNOME Shell supports actions, and reminders use them); a click shows her. The notification leaves no inbox entry, because a line is a question for the moment it was asked.
 
-Check-in words are one of four fixed lines in her voice, chosen by the day's count, with no Claude call. **No more today** snoozes check-ins until tomorrow morning, which is 08:00 on the next calendar day, even just after midnight, as it is for the privacy pauses. A planned end still shows. A 1 hour snooze would change nothing on her line, because a check-in already waits an hour after she last spoke. The page keeps the plan's snooze, with 1 hour, Until tomorrow morning and Resume.
+Check-in words are one of four fixed lines in her voice, chosen by the day's count, with no request to Claude or OpenRouter. **No more today** snoozes check-ins until tomorrow morning, which is 08:00 on the next calendar day, even just after midnight, as it is for the privacy pauses. A planned end still shows. A 1 hour snooze would change nothing on her line, because a check-in already waits an hour after she last spoke. The page keeps the plan's snooze, with 1 hour, Until tomorrow morning and Resume.
 
 ### Starting and ending
 
@@ -53,7 +53,7 @@ While a session runs, the per-turn note carries one line (`Focus session: starte
 
 ## Consequences
 
-- The privacy page says what is kept (the session, the settings, today's count, the context log's starts and ends, her notes in a conversation) and what goes to Claude (one line about a session), names everything she says on her own, and links to the settings. The chat's notice names the focus line too.
+- The privacy page says what is kept (the session, the settings, today's count, the context log's starts and ends, her notes in a conversation) and what goes to Claude, or to OpenRouter if the person chose it (one line about a session), names everything she says on her own, and links to the settings. The chat's notice names the focus line too.
 - Check-ins fire only from a session you started and the clock. Nothing about how you work can make her speak.
 - Her line offers No more today, not the plan's 1 hour snooze, which would change nothing there. The plan's snooze is on the page.
 - 7d and 7e find nothing here to rework: they add context sources, not timers.

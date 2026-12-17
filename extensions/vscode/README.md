@@ -27,7 +27,7 @@ To take it back, run the same command with `--nofilesystem` in place of `--files
 
 ORCA listens there only while "Let VS Code send me text" is on, on its Privacy page, and it refuses everything while its context is paused. If ORCA refuses, or is not running, this extension shows ORCA's one-line reason in a VS Code message.
 
-ORCA shows what you sent above its chat input, as "From VS Code: 12 lines of TypeScript", with a preview, **Send** and **Discard**. **Nothing goes to Claude until you press Send there.**
+ORCA shows what you sent above its chat input, as "From VS Code: 12 lines of TypeScript", with a preview, **Send** and **Discard**. **Nothing goes to Claude, or to OpenRouter if you chose it, until you press Send there.**
 
 You can point the extension at another socket with the setting `orcaSend.socketPath`. Only your user settings on this computer can change it: not a workspace's settings, a remote window's or a dev container's. The extension always runs on this computer, even in a remote window (SSH, WSL, a dev container), because ORCA's socket is here.
 

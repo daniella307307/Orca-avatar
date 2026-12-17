@@ -56,7 +56,7 @@ const LIST_PROBLEMS: Readonly<Record<Extract<OpenRouterModelsResult, { ok: false
 
 type Listing = { readonly state: 'closed' | 'loading' } | { readonly state: 'shown'; readonly models: readonly OpenRouterModel[] } | { readonly state: 'failed'; readonly problem: string };
 
-/** OpenRouter's key and free model. The list is asked for only when the person opens the picker or presses Refresh. */
+/** OpenRouter's key and free model. This page asks for the list only when the person opens the picker or presses Refresh. */
 function OpenRouterSettings({ assistant, status, setStatus, setNote }: { assistant: AssistantLink; status: AssistantStatus; setStatus: (s: AssistantStatus) => void; setNote: (n: string) => void }) {
   const [key, setKey] = useState('');
   const [listing, setListing] = useState<Listing>({ state: 'closed' });

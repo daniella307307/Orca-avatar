@@ -38,26 +38,26 @@ export function AppShell() {
   const companionShown = useCompanionShown();
   return (
     <div className={s.shell}>
-      <nav className={s.sidebar} aria-label="Main">
+      <nav className={`${s.sidebar} ${platform.kind === 'desktop' ? s.crowded : ''}`} aria-label="Main">
         <div className={s.brand}>
           <span className={s.brandMark} aria-hidden>✦</span>
           <span className={s.brandText}>{name ? `${name}’s ORCA` : 'ORCA ✦ you'}</span>
         </div>
         {places.map((m) => (
-          <NavLink key={m.id} to={m.path} end={m.path === '/'} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
+          <NavLink key={m.id} to={m.path} end={m.path === '/'} title={m.label} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
             <span className={s.icon} aria-hidden>{m.icon}</span>
-            {m.label}
+            <span className={s.label}>{m.label}</span>
             {m.id === 'inbox' && unread > 0 && <span className={s.badge} aria-label={`${unread} unread`}>{unread}</span>}
           </NavLink>
         ))}
         {platform.kind === 'desktop' &&
           DESKTOP_PAGES.map((p) => (
-            <NavLink key={p.path} to={p.path} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
+            <NavLink key={p.path} to={p.path} title={p.label} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''}`}>
               <span className={s.icon} aria-hidden>{p.icon}</span>
-              {p.label}
+              <span className={s.label}>{p.label}</span>
             </NavLink>
           ))}
-        <NavLink to={world.path} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''} ${s.museLink}`}>
+        <NavLink to={world.path} title={`${twinName}’s world`} className={({ isActive }) => `${s.link} ${isActive ? s.active : ''} ${s.museLink}`}>
           <span className={s.icon} aria-hidden>{world.icon}</span>
           <span className={s.linkText}>
             {twinName}
